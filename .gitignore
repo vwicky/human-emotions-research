@@ -1,0 +1,43 @@
+# macOS
+.DS_Store
+
+# editors and assistants
+.vscode/
+.idea/
+.claude/
+.claude-rules/
+CLAUDE.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# Xcode / Swift
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# data, model weights and recordings stay local (licences, size, privacy)
+data/
+models/*
+!models/README.md
+*.onnx
+*.mlpackage/
+*.mlmodelc/
+recordings/
+*.sqlite
+*.sqlite-*
+
+# report build by-products
+report/**/*.aux
+report/**/*.log
+~$*

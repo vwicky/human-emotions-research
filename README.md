@@ -13,4 +13,6 @@ Methods and tools for determining the emotional state of human operators with ar
 
 ## Notes
 
-1. [Research idea](notes/01-research-idea.md): what exists, for whom, hardware and platform constraints
+1. [Research idea](notes/01-research-idea.md): what exists, for whom, hardware and platform constraints, decisions
+2. [Implementation concept](notes/02-implementation-concept.md): form of the system, pipeline, modules, interface ideas
+3. [Deep research](notes/03-deep-research.md): methods, formulas, thresholds and measurements behind every channel; [source pool](notes/03-references.md)

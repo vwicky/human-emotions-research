@@ -1,6 +1,6 @@
 # Step 1. Research idea
 
-Status: landscape scan finished on 6 Dec 2026, decisions pending (see the last section).
+Status: done on 6 Dec 2026. The decisions are in the last section.
 
 Topic of the course work: «Методи і засоби визначення емоційного стану операторів з використання штучного інтелекту».
 Required report skeleton: [docs/task](../docs/task/).
@@ -189,7 +189,7 @@ Decision on EmotiEffLib (ex-HSEmotion): not used. It is the strongest permissive
 
 ## 11. Proposed concept (recommendation, to be confirmed)
 
-Working title: Operator State Monitor.
+Working title: Operator State Monitor. Confirmed with the changes listed in section 12 (no voice channel; keyboard and mouse dynamics added).
 
 A fully local real-time system that watches an operator at a console through an ordinary webcam and estimates the psycho-emotional state without wearable sensors. It reports indicators over time windows instead of a label per frame:
 
@@ -207,9 +207,20 @@ Research part:
 
 ## 12. Decisions
 
-| Question | Decision | Date |
-|---|---|---|
-| Use EmotiEffLib | no (origin), own model instead | 6 Dec 2026 |
-| Operator domain | pending | |
-| Channels beyond the face | pending | |
-| Application platform | pending | |
+All taken on 6 Dec 2026.
+
+| Question | Decision |
+|---|---|
+| Discipline on the title page | «Передові інформаційні технології» |
+| Operator domain | UAV operator at a ground control station (console or laptop, face visible to a webcam). FPV pilots in goggles are out of scope: the face is hidden. |
+| Core channel | face from a webcam: expression (own CNN) and fatigue signs (blinks, eye closure, yawning, head pose) |
+| Extra channels | pulse from the face (rPPG) and keyboard / mouse dynamics |
+| Voice channel | not included |
+| Application platform | local web app, all inference in the browser; models trained and benchmarked with a Python toolkit and exported to ONNX |
+| Keyboard / mouse capture | both ways: a built-in operator task inside the app, and an optional small native helper for global input timing |
+| Reference for the pulse channel | open: compare Apple Watch, BLE chest strap and fingertip oximeter in step 3; the owner decides later which one is bought, if any. The app must work without it. |
+| Devices for performance tests | this Mac, a phone, a Windows or Linux PC |
+| Use EmotiEffLib | no (origin), own model instead |
+| Repository | English for code, notes and commits; the report is in Ukrainian. Push to GitHub after each milestone. |
+
+Wording rule that follows from sections 2 and 3: the system is a safety-oriented monitor of the operator's psycho-emotional state. Outputs are indicators with confidence over time windows, addressed to the operator.

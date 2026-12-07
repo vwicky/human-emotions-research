@@ -1,0 +1,163 @@
+# Expression channel: survey of methods, datasets and ready-made models
+
+Status: survey of 7 Dec 2026. Decisions are pending and are recorded in the last section once taken together with the author.
+
+This file replaces the choices made too early in [03-deep-research.md](03-deep-research.md), section 7, and in [04-implementation-plan.md](04-implementation-plan.md), section 3.
+
+Read level of sources: F full text opened, A abstract only, X DOI confirmed but text not opened, G grey literature (thesis, course report).
+
+## 1. Classical methods
+
+A classical method has two halves: hand-designed features turn the face image into numbers, a shallow classifier maps the numbers to an expression.
+
+### 1.1 Feature families
+
+| Family | Methods | How it works | Feature size |
+|---|---|---|---|
+| Gradient appearance | HOG, dense SIFT with bag of visual words (BOVW), PHOG | histograms of gradient orientations in small cells; BOVW quantises local descriptors into "visual words" | HOG 900 to 6 000; BOVW about 300 000 sparse |
+| Texture appearance | LBP, LPQ, LDP, LTP, Gabor filter banks | LBP codes each pixel by comparing it with its 8 neighbours and histograms the codes per grid cell; Gabor filters the face at several scales and orientations | LBP 2 500 to 5 900; Gabor 4 000 and more |
+| Holistic subspace | PCA (eigenfaces), LDA (fisherfaces), ICA, NMF | the whole face as one vector, projected onto a small learned basis | 6 to 150 |
+| Geometric | landmark coordinates, distances and angles; action units; MediaPipe blendshapes | shape of the face, independent of lighting | 23 to 1 434 |
+| Motion | LBP-TOP, optical flow, motion history | change between frames; needs video, does not apply to still images | |
+
+### 1.2 Published results
+
+Same data and same classifier (head-to-head):
+
+| Dataset, classifier | Results | Source |
+|---|---|---|
+| RAF-DB, SVM | Gabor 77.28 %, HOG 74.35 %, LBP 72.71 %; CNNs of 2017: 55.6 to 74.2 % (mean diagonal) | Li, Deng, Du 2017 [F] |
+| SFEW 2.0 validation | SIFT 39.3, HOG 39.1, LBP 36.3, LPQ 34.4; 23 geometric features 46.1 on the aligned subset | Kaya et al. 2015 [F] |
+| CK+ 6 classes, RBF SVM | HOG 95.8, LBP 91.7; per-frame time HOG 0.24 ms, LBP 0.40 ms | Carcagnì et al. 2015 [F] |
+| CK, Gabor at 48x48 | linear SVM 88.0, RBF SVM 89.1, PCA + LDA 80.7, PCA + linear SVM 75.5 | Bartlett et al. 2005 [F] |
+| FER2013 | SIFT + multiple kernel learning 67.48 (4th place in the 2013 contest; CNN winner 71.16; human 65 ± 5) | Goodfellow et al. 2013 [F] |
+| FER2013 / FER+ | dense SIFT BOVW + linear SVM 65.70 / 79.60 (80.65 with flips); VGG13 84.38 on FER+ | Georgescu et al. 2019 [F] |
+| AffectNet | HOG + PCA + linear SVM 0.60 against AlexNet 0.72 | Mollahosseini et al. 2019 [F] |
+| FER2013, MediaPipe landmarks | random forest 53 %, SVM 46 %, k-NN 42 %; the mesh fails on 19 % of images even after upscaling | MSc thesis [G] |
+| FER2013, raw-pixel PCA | k-NN 40 %, random forest 45 %, XGBoost 48 % | course report [G] |
+| FER2013 (3 classes), blendshapes + LSTM | 72 % | Attrah 2025 [F] |
+
+No peer-reviewed HOG, LBP or PCA result on FER+ was found. No 7 or 8 class result for blendshapes exists.
+
+The gap between conditions, stated in the literature (Sariyanidi et al. 2015 [F]): recognition of posed emotions is "considered as a solved problem" with simple classifiers "above 90 percent", while such solutions "are often insufficient for everyday life settings". Classical methods reach 34 to 67 % on SFEW, FER2013 and AffectNet.
+
+### 1.3 Classifiers
+
+- SVM is the default and wins most comparisons: over LDA by 5 to 8 points on RAF-DB, over PCA + LDA by 7 points on CK.
+- Linear and RBF kernels differ by about 1 point (88.0 against 89.1).
+- k-NN is weakest on raw features; random forest and boosting are competitive on low-dimensional landmark or PCA features.
+
+### 1.4 Availability
+
+scikit-image: `hog`, `local_binary_pattern`, `filters.gabor`, SIFT. scikit-learn: PCA, LDA, SVC, LinearSVC. MediaPipe 1.3: 478 landmarks, 52 blendshapes. No maintained Python implementation was found for LPQ, LDP, LTP or PHOG.
+
+Local probe (6 Dec 2026): MediaPipe found a face on 188 of 200 FER2013 images upscaled to 256 px with detection confidence 0.3.
+
+## 2. Datasets
+
+About 60 datasets were checked. The candidates that matter:
+
+| Dataset | Size | Labels | Label quality | Access |
+|---|---|---|---|---|
+| FER2013 + FER+ | 35 887 images, 48x48 gray | 8 emotions + unknown + not a face | 10 taggers per image | open today |
+| RAF-DB | 29 672 web images, colour | 7 basic + 12 compound | about 40 annotators per image | e-mail from a university account; "free for professors and researcher scientists" |
+| AffectNet+ | about 1 M | 8 emotions, valence, arousal | 1 annotator per image; 60.7 % agreement on a double-annotated part | professor or lab head only; the original AffectNet is no longer distributed |
+| ExpW | 91 793 faces | 7 emotions | not stated | open, direct link, about 8 GB |
+| KDEF | 4 900 images, 70 actors, 5 angles | 7 posed | lab | register on the site |
+| JAFFE | 213 images, 10 women | 7 posed | 60 raters | open on Zenodo |
+| CK+ | 593 sequences, 123 people | 7 + action units | lab | faculty only |
+| RAVDESS | 7 356 clips, 24 actors, 720p frontal | 8 emotions | 10 ratings per clip | open, CC BY-NC-SA 4.0, 24.8 GB in full |
+| CREMA-D | 7 442 clips, 91 actors aged 20 to 74 | 6 emotions | 2 443 raters | open, ODbL, 7.6 GB |
+| DFEW, FERV39k, MAFW, Aff-Wild2 | movie and web video | 7 to 11 classes | 10 to 11 labels per clip | by request; Aff-Wild2 takes about 14 days |
+| YawDD | 351 in-car videos | yawning | | free account, CC BY 4.0, 4.9 GB |
+| UTA-RLDD | 180 ten-minute videos of 60 people at a phone or webcam | alert / low vigilance / drowsy | | open, 111 GB in full |
+
+Findings:
+
+- No public facial dataset exists for control rooms, air traffic or UAV operators.
+- Copies of RAF-DB, AffectNet and CK+ on Kaggle and Hugging Face are unofficial, usually downsized or re-split, with licence tags chosen by the uploader. Results on them are not comparable with published numbers.
+- Label noise: human accuracy on the original FER2013 labels is 65 ± 5 %. An audit judged 35 % of sampled RAF-DB images and 46.5 % of AffectNet images to be posed (arXiv:2507.10755).
+- Bias over the main web sets: more than half of the faces are White, 62.6 % are men, 98.6 % are aged 16 to 53 (arXiv:2502.11049).
+- Closest to a workstation webcam: UTA-RLDD (people at a screen), then RAVDESS and CREMA-D (frontal, seated, acted), then frontal KDEF and CK+ (posed peaks).
+
+Realistic within a week:
+
+| Use | Available today | To request in parallel |
+|---|---|---|
+| Training | FER2013 + FER+, ExpW | RAF-DB (supervisor's e-mail) |
+| Cross-dataset image test | KDEF, JAFFE | CK+ (supervisor) |
+| Video test | RAVDESS, CREMA-D | DFEW, FERV39k |
+| Blink, yawn, drowsiness | YawDD, part of UTA-RLDD | NTHU-DDD |
+
+## 3. Ready-made models
+
+Timed locally on 7 Dec 2026 (M5 Max, ONNX Runtime Web 1.31.1 wasm under Node, per face, 1 thread / 4 threads). Accuracy figures are the authors' own, on different test sets, and are not comparable with each other.
+
+| Model | Origin | Trained on | Classes | Parameters, size | Authors' accuracy | Latency | Licence | Browser |
+|---|---|---|---|---|---|---|---|---|
+| FER+ VGG13 (ONNX Model Zoo, `emotion-ferplus-8`) | Microsoft Research | FER+ | 8 | 8.76 M, 35 MB | 84.99 % on FER+ test (paper) | 46 / 8.2 ms | MIT | yes, verified |
+| DeepFace emotion model | S. Serengil | FER2013 | 7 | 1.49 M, 5.9 MB | 57.4 % on FER2013 | 1.2 / 0.5 ms | MIT code | yes, verified |
+| mini-Xception (`fer`, face_classification) | Hochschule Bonn-Rhein-Sieg | FER2013 | 7 | about 60 k, under 1 MB | 66 % on FER2013 | not timed | MIT | needs conversion |
+| ViT-base fine-tunes (trpakov and others) | individuals | FER2013 | 7 | 85.8 M, 343 MB | 71 % on FER2013 | 594 / 160 ms | Apache-2.0 | loads, too slow |
+| HSEmotion / EmotiEffLib `enet_b0_8` | HSE University, Sber AI Lab (Russia); Russian Science Foundation grant | AffectNet | 8 | 4.0 M, 16 MB | 61 to 62 % on AffectNet-8 | 28 / 9.2 ms | Apache-2.0 | yes, verified |
+| HSEmotion `mbf_va_mtl` | same | AffectNet | 8 + valence, arousal | 2.05 M | | 17 / 5.4 ms | Apache-2.0 | yes, verified |
+| DDAMFN++ | Beijing Institute of Technology and others | RAF-DB, AffectNet | 7 or 8 | 4.1 M, 17.5 MB | 92.0 % RAF-DB, 64.7 % AffectNet-8 | not timed | no licence file | needs conversion |
+| OpenFace 3.0 | CMU | AffectNet | 8 | 29.4 M (whole system) | 0.60 on AffectNet-8 | not timed | academic non-commercial | needs conversion |
+| LibreFace 2.0 | USC | AffectNet | 8 | 22.5 M | 82.8 % RAF-DB | not timed | research non-commercial | needs conversion |
+| Py-Feat v2 multitask | Dartmouth | AffectNet, RAF-DB, FER+, ExpW | 7 + V/A + AUs | about 30 M, 167 MB | 0.869 RAF-DB | not timed | non-commercial research | heavy |
+| POSTER++ | Hangzhou Dianzi University | RAF-DB, AffectNet | 7 or 8 | 43.7 M | 92.2 % RAF-DB | not timed | MIT | needs conversion |
+
+Comparability problems:
+
+- FER2013 models have 7 classes and noisy single labels; FER+ models have 8 classes.
+- Some published numbers are inflated: one Hugging Face model reports 91 % on a test set with 3 596 images per class, more than FER2013 holds for rare classes, which implies oversampling before the split.
+- The INT8 versions gave no speed-up on wasm for either VGG13 or ViT.
+- A fair common evaluation: score every model against FER+ majority labels on the FER2013 private test split; for 7-class models leave out images labelled contempt; add a second test set from another capture condition; report accuracy, macro-F1 and calibration.
+
+Gaps checked as claims:
+
+| Claim | Verdict |
+|---|---|
+| No reusable model is fast and accurate enough for the browser | mostly closed on laptops; phones unmeasured |
+| No model below 1 M parameters trained on FER+ exists | open |
+| Released small models use noisy single labels | open (only VGG13 uses the vote distributions) |
+| No browser latency numbers are published | open |
+| Probabilities are uncalibrated | open, but recalibrating a ready model is the cheap rival |
+| No 8-class output | closed |
+| Training is not reproducible | open: the FER+ code is in an archived framework |
+
+An own model will not beat AffectNet-pretrained models on accuracy. The defensible contribution is a small model trained on FER+ soft labels with measured browser latency, judged against the ready models.
+
+Candidate research questions:
+
+1. Reuse against train: under deployment conditions (webcam crop, browser, 5 to 10 Hz), which ready model is best on accuracy against latency, and does an own model reach that front?
+2. Size saturation: what is the smallest model within 2 points of the 8.76 M VGG13 on FER+?
+3. Soft labels and calibration: does training on vote distributions give better-calibrated probabilities than majority labels, and does it beat temperature scaling of a ready model?
+
+## 4. Recommendation for the classical features
+
+| Family | Pick | Why |
+|---|---|---|
+| Gradient | HOG + SVM | first or second in every head-to-head, one function call |
+| Texture | LBP + SVM | the canonical baseline, fast |
+| Geometric | MediaPipe landmarks (distances and angles) + SVM | ties directly to the live pipeline |
+| Holistic (optional fourth) | PCA + LDA + SVM | cheap to add, shows the oldest approach, likely the weakest |
+
+Possible upgrades: dense SIFT with BOVW in place of HOG (the strongest known classical method on FER+, several times the work); blendshapes as a second geometric variant (no published 7 or 8 class result).
+
+One SVM for all feature sets keeps the comparison fair.
+
+## 5. Open questions (parked on 7 Dec 2026)
+
+To be decided by the author together with the questions of the pulse and the session-evaluation surveys, before step 2.
+
+1. Features. Accept HOG, LBP and landmark geometry? Add the holistic family (PCA + LDA) as a fourth? The author's view so far: one method from each family; the holistic family needs a clearer explanation first.
+2. Training data. FER+ now. Can the supervisor send one e-mail from a university address to request RAF-DB as a second, cleaner set?
+3. Test data. KDEF (posed, frontal, free registration) as the different-condition image test and RAVDESS for video?
+4. Ready models to compare. Microsoft FER+ VGG13, DeepFace, mini-Xception, a ViT fine-tune from Hugging Face, and DDAMFN++ or OpenFace 3.0. Any to add or drop?
+5. EmotiEffLib / HSEmotion (Russian origin). Exclude entirely, or measure only as a reference point?
+6. Research question. "Reuse against train" as the frame, with "how small can the model get" as the part where an own model is trained. Does that fit? The author asked for a justification of training an own model: the open gaps are in section 3.
+
+## 6. Decisions
+
+Pending.

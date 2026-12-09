@@ -119,6 +119,36 @@ Reporting frame: SCRIBE 2016 for single-case experiments.
 
 No open dataset allows a test of face video + camera pulse + input together. SWELL-KW allows a three-channel fusion at feature level on 25 people (facial action units + heart rate and HRV from ECG + keyboard and mouse), with tests on unseen people and with personal models. It cannot test the own pulse, blink or PERCLOS code. SENSE-42 has everything, but the access time is unknown. One operator-fatigue set of Russian origin was neither opened nor used.
 
+### 8.1 First look at SWELL-KW (9 Dec 2026)
+
+Source: DANS Data Station SSH, DOI 10.17026/dans-x55-69zp, version 4.1; the archive record is urn:nbn:nl:ui:13-kwrv-3e. All 919 files are public (22.6 GB; no video). Fetched: the per-minute feature tables, questionnaires and documentation, 27 files, 33 MB, checked against the repository's SHA-1 values, kept in `research/data/raw/swell_kw` (not tracked by git).
+
+| Table | Columns |
+|---|---|
+| Computer interaction (16) | mouse activity, left, right and double clicks, wheel, drag, mouse distance; keystrokes, characters, special keys, direction keys, error keys, shortcut keys, spaces; application changes, tab focus changes |
+| Face (40) | tracking quality; neutral, happy, sad, angry, surprised, scared, disgusted; valence; head orientation on 3 axes; mouth open, eyes closed, eyebrows, gaze direction; 19 action units, among them AU4 brow lowerer, AU7 lid tightener, AU43 eyes closed |
+| Physiology (3) | heart rate, RMSSD, skin conductance level |
+| Posture (88) | Kinect distance, joint angles and their deviations |
+| Questionnaires | NASA-TLX, mental effort, emotion, perceived stress per condition; not opened yet |
+
+Size: 25 participants, 3 139 minutes: relax 451, neutral 1 028, interruptions 996, time pressure 664 (per person about 18, 40, 40 and 27 minutes).
+
+Missing values: heart rate and RMSSD exist for 47 % of the minutes, skin conductance for 82 %, face features for 94 %.
+
+Raw means over all people, without a personal baseline (a look at the data, not a result):
+
+| Feature | Relax | Neutral | Interruptions | Time pressure |
+|---|---|---|---|---|
+| Heart rate, bpm | 71.5 | 75.8 | 73.2 | 72.5 |
+| Keystrokes per minute | 0 | 78 | 83 | 100 |
+| Error keys per minute | 0 | 8.6 | 9.3 | 10.4 |
+| Share of "neutral" expression | 0.73 | 0.73 | 0.73 | 0.71 |
+| Valence | −0.02 | −0.05 | −0.05 | −0.06 |
+| AU4 brow lowerer | 0.20 | 0.22 | 0.22 | 0.23 |
+| AU43 eyes closed | 0.07 | 0.34 | 0.35 | 0.37 |
+
+Observations: input features move with time pressure; the emotion label and valence do not; heart rate is not higher under the stressors than in the neutral condition. The jump of "eyes closed" from 0.07 at rest to about 0.35 during work is probably the gaze going down to the keyboard, read by the tool as closed eyes (own interpretation, to be checked). The same effect would distort an own PERCLOS measure in a typing task.
+
 ## 9. Software alternatives
 
 - OpenMATB 1.5.2: free licence (CeCILL 2.1), Python 3.10+, runs on macOS from source and since version 1.5 in a browser, text scenarios, CSV logs. NASA MATB-II is Windows only and needs a request. No JavaScript MATB exists.

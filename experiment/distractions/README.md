@@ -1,6 +1,6 @@
 # Distractions during measured flights
 
-Status: proposal of 10 Dec 2026, waiting for the author's decisions (section 6).
+Status: decided 10 Dec 2026 (section 6).
 
 Distractions are secondary tasks and events that a real UAV operator meets during a mission: vehicle warnings, radio calls, airspace advisories, changes of the mission and things to spot through the camera. They raise the load in a controlled, logged way, so that flight errors and the operator's signals can be compared with a known cause.
 
@@ -33,7 +33,7 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 |---|---|---|---|
 | easy | 0 to 1 | D1, D2, D6, D8 | 30 s |
 | medium | 2 to 3 | D1 to D6, D8 | 20 s |
-| hard | 4 to 5 | all chosen types | 12 s |
+| hard | 4 to 5 | D1 to D6, D8 | 12 s |
 
 The first distraction comes not earlier than 15 s after takeoff. Onboarding flights include one of each type, so the operator learns the responses before the measured flights.
 
@@ -51,9 +51,9 @@ Times use the host clock, the same as all other signals. The log is a table in t
 - Status panel (D8): drawn by the app.
 - Responses: keys in the keyboard phase; gamepad buttons once the DualSense is used (for example ✕ ack, ○ spot, D-pad for altitude bands).
 
-## 6. Decisions needed
+## 6. Decisions (10 Dec 2026)
 
-1. Which types to keep. Proposal: D1 to D6 and D8; D7 only if the author wants a hard event that takes control away.
-2. Language of the radio calls: English (as in real aviation radio) or Ukrainian.
-3. Spoken calls (system voice) or text only. Proposal: spoken and shown, as on a real radio with a message log.
-4. Whether distractions are tied to the difficulty level (proposal above) or are a separate factor crossed with wind (more flights needed).
+1. Types kept: D1 to D6 and D8. D7 (GPS degradation) is not used.
+2. Radio calls are in English, as in real aviation radio.
+3. Radio calls are spoken by the system voice and shown in the app's radio panel with a message log.
+4. Distractions are tied to the difficulty level (schedule in section 3), not a separate factor.

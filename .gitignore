@@ -41,3 +41,7 @@ recordings/
 report/**/*.aux
 report/**/*.log
 ~$*
+
+# training runs and exported models of the research toolkit
+research/runs/
+research/exports/

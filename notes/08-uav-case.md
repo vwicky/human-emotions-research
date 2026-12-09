@@ -56,10 +56,10 @@ No study found that uses only a webcam plus keyboard, mouse and window events ag
 3. The app gets a flight session mode: onboarding flights, measured flights, a stress rating after each flight.
 4. GUI: PySide6 (Qt), with its own style sheet so it does not look like a default Python window.
 5. Full silent webcam videos of the flights are kept (they do not count against the dataset budget), so signals can be re-extracted later.
+6. Signals are kept separate by source and never merged into one score: webcam (pose, face landmarks, emotions, fatigue signs, pulse with a quality mark) and gamepad (stick and button streams).
 7. Pilot view (10 Dec): first-person camera streamed into QGroundControl (model `x500_mono_cam`, forward camera 1280x960, 100° field of view; PX4's GstCameraSystem plugin in the Gazebo server config sends H.264 over RTP to UDP 5600, software x264 on this Mac). Checked: the stream arrives (about 160 packets/s on the empty world).
 8. Course world (10 Dec, proposal accepted in principle): own Gazebo world in the repo with start pad, numbered gates at different heights, a slalom, landing pad, textured ground; difficulty by wind, gusts and gate size; 3 to 4 course variants of equal length; errors computed by the bridge from the known gate geometry.
 9. Distractions (10 Dec): added, real-like and logged; catalogue and open choices in [../experiment/distractions/README.md](../experiment/distractions/README.md).
-6. Signals are kept separate by source and never merged into one score: webcam (pose, face landmarks, emotions, fatigue signs, pulse with a quality mark) and gamepad (stick and button streams).
 
 ## PX4 setup log
 

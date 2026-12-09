@@ -168,7 +168,7 @@ Decided 10 Dec 2026.
 4. A4. Ready models: FER+ VGG13 ONNX (35 MB), DeepFace expression model (5 MB), mini-Xception (under 1 MB), ViT fine-tune trpakov/vit-face-expression (343 MB).
 5. A5. EmotiEffLib / HSEmotion excluded. No Russian software, approaches or papers are used anywhere in the work.
 6. A6. No own model training by default. The ready models and the classical approaches are compared first; if they are good enough, nothing is trained. Training an own model is mentioned in the report as a possible extension only.
-7. Storage budget: datasets 10 GB in total (all channels), models and their runtimes 6 to 7 GB in total.
+7. Storage budget: datasets 10 GB in total (all channels), models and their runtimes 6 to 7 GB in total. Own flight recordings do not count against it. The SWELL-KW files stay on disk (needed for a separate research) and are not counted either.
 8. Dataset split (confirmed 10 Dec): FER2013 + FER+ labels in full, KDEF in full, RAVDESS speech video of 4 actors (2 male, 2 female; video-only files kept), UBFC-rPPG part 2 of 6 subjects. About 7.5 GB.
 9. One of the contributions of the work: all approaches (classical features, ready models, pulse methods) are compared locally on the same data and hardware, with accuracy, size and latency.
 10. No TensorFlow anywhere. The DeepFace and mini-Xception Keras models are converted to ONNX once, and everything runs on ONNX Runtime (PyTorch only where a model needs it for conversion).

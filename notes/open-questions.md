@@ -2,7 +2,11 @@
 
 Status: 7 Dec 2026, updated 10 Dec 2026. All questions raised by the three surveys, in one place. Each is decided by the author; the recommendation is a proposal. Decisions are then written into the "Decisions" section of the survey they belong to.
 
-Update 10 Dec 2026: the UAV case ([08-uav-case.md](08-uav-case.md)) settles C2, C3, C4 and D1 and changes C1. Their rows are marked below. Still open: A1 to A6, B1 to B6, C5, C6, C7.
+Update 10 Dec 2026: the UAV case ([08-uav-case.md](08-uav-case.md)) settles C2, C3, C4 and D1 and changes C1. Their rows are marked below.
+
+Update 10 Dec 2026 (second): A1 to A6, B1 to B3, B5, C5 to C7 decided; see the "Decisions" sections of notes 05, 06 and 07. Still open: B4 (pulse data within the 10 GB budget), B6 (needs explanation), confirmation of the phone-app pulse experiment.
+
+Update 10 Dec 2026 (third): B4, B6 and the phone-app experiment decided. All survey questions are closed. Still open: whether the own flight recordings count against the 10 GB dataset budget.
 
 ## A. Expression channel ([05-expression-survey.md](05-expression-survey.md))
 

@@ -160,4 +160,15 @@ To be decided by the author together with the questions of the pulse and the ses
 
 ## 6. Decisions
 
-Pending.
+Decided 10 Dec 2026.
+
+1. A1. All four classical families: gradient (HOG), texture (LBP), geometric (landmark distances and angles), holistic (PCA + LDA). Each is evaluated on its own, with its own result row, so every number can be traced to one approach. No combined classical feature vector.
+2. A2. Training and test data: FER2013 images with the FER+ labels (about 0.2 GB). RAF-DB is not requested.
+3. A3. Tests on other conditions: KDEF (4900 JPEG images, about 0.6 GB, terms of use accepted on kdef.se before download) and a subset of RAVDESS video (the full video set is 25.6 GB, about 0.55 GB per actor and modality).
+4. A4. Ready models: FER+ VGG13 ONNX (35 MB), DeepFace expression model (5 MB), mini-Xception (under 1 MB), ViT fine-tune trpakov/vit-face-expression (343 MB).
+5. A5. EmotiEffLib / HSEmotion excluded. No Russian software, approaches or papers are used anywhere in the work.
+6. A6. No own model training by default. The ready models and the classical approaches are compared first; if they are good enough, nothing is trained. Training an own model is mentioned in the report as a possible extension only.
+7. Storage budget: datasets 10 GB in total (all channels), models and their runtimes 6 to 7 GB in total.
+8. Dataset split (confirmed 10 Dec): FER2013 + FER+ labels in full, KDEF in full, RAVDESS speech video of 4 actors (2 male, 2 female; video-only files kept), UBFC-rPPG part 2 of 6 subjects. About 7.5 GB.
+9. One of the contributions of the work: all approaches (classical features, ready models, pulse methods) are compared locally on the same data and hardware, with accuracy, size and latency.
+10. No TensorFlow anywhere. The DeepFace and mini-Xception Keras models are converted to ONNX once, and everything runs on ONNX Runtime (PyTorch only where a model needs it for conversion).

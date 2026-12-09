@@ -174,4 +174,9 @@ Not claimable: validity for other people; overload thresholds; that the indicato
 
 ## 11. Decisions
 
-Pending.
+Decided 10 Dec 2026.
+
+1. The evaluation moves to the UAV operator case ([08-uav-case.md](08-uav-case.md)). C1 is reworded there (targets: flight errors and the stress rating, imposed difficulty as the design); C2, C3 and C4 are replaced by the flight protocol, PX4 SITL with QGroundControl and the feature subset.
+2. C5. SWELL-KW is described in the review as an important multimodal dataset, but it is not used in the experiments, so the reader's attention stays on the UAV case.
+3. C6. Fatigue indicators are implemented and described, without validation.
+4. C7. The expression model reports emotions; strain is measured with effort-related facial movements (brow lowering, eye narrowing) from the face landmarker blendshapes.

@@ -48,3 +48,17 @@ No study found that uses only a webcam plus keyboard, mouse and window events ag
 8. Participants. The author as the main operator, 2 to 3 friends as a small replication, about 3 to 4 people in total. Consent is collected; videos are recorded without sound and stay local; only numbers and the author's own face appear in the report.
 9. Clock. One shared time base for the app and the simulator log (to be checked in the PX4 setup).
 10. Deadline. The 13 Dec date is not binding; the work follows the plan above (open question D1 closed).
+
+## Decisions on the app (10 Dec 2026)
+
+1. The app becomes a local cross-platform Python application instead of a browser app. Reason: it has to bridge to the open-source flight software (MAVLink), and one Python program for the webcam, input capture and the bridge is simpler.
+2. A small Python bridge reads PX4 telemetry over MAVLink.
+3. The app gets a flight session mode: onboarding flights, measured flights, a stress rating after each flight.
+4. GUI: PySide6 (Qt), with its own style sheet so it does not look like a default Python window.
+5. Signals are kept separate by source and never merged into one score: webcam (pose, face landmarks, emotions, fatigue signs, pulse with a quality mark) and gamepad (stick and button streams).
+
+## PX4 setup log
+
+- 10 Dec 2026. This Mac: Apple M5 Max, 48 GB, macOS 27.2, Python 3.14 (all needed libraries have wheels for it). PX4 docs: macOS (Apple Silicon) is a supported development environment with Gazebo Harmonic installed by `Tools/setup/macos.sh --sim-tools` through pixi (conda-forge); jMAVSim is no longer listed; SIH is a headless alternative. Difficulty candidate: the Gazebo `windy` world (`make px4_sitl gz_x500_windy`) or own worlds with set wind.
+- QGroundControl 5.1.5 (notarized, Developer ID) installed in `~/tools/qgc/QGroundControl.app`. PX4-Autopilot cloned into `~/tools/PX4-Autopilot` (2.9 GB with submodules).
+- PX4 version: the main branch pinned at commit `84eb51320a` (9 Dec 2026, `v1.18.0-beta1-1974`), not the v1.18.0 release. Reason: v1.18.0 installs Gazebo from Homebrew, which its own maintainers replaced with a locked conda-forge environment (pixi) because Homebrew updates kept breaking Gazebo's dependencies; the pixi route is the one PX4 CI tests on Apple Silicon. Setup: `ulimit -S -n 2048; ./Tools/setup/macos.sh --sim-tools`, log in `~/tools/px4_setup.log`. XQuartz (Gazebo display) needs the author's admin password.

@@ -181,4 +181,11 @@ A fingertip sensor occupies a finger of one hand. During the operator task it ha
 
 ## 9. Decisions
 
-Pending.
+Decided 10 Dec 2026, items marked open still wait for the author.
+
+1. B1. Main question: accuracy against coverage of a quality gate. In addition, an own small experiment, reported in an appendix: pulse from the webcam methods against a phone app that measures pulse from a finger on the phone camera, in a separate calm sitting session (spot readings every minute or so), not during flights. Confirmed 10 Dec 2026, done if time allows.
+2. B2. Classical set GREEN, ICA, POS, LGI or OMIT, CHROM next to POS (taken as accepted, no objection raised).
+3. B3. Ready systems open-rppg and ME-rPPG are checked. No VitalLens (cloud).
+4. B4. UBFC-rPPG part 2, 6 subjects (about 4.4 GB of the 10 GB dataset budget). The dataset folder holds an `Agreement.xlsx` with consent per subject: subjects 21 and 27 must not appear in any publication, several others did not agree to share. Chosen: subjects 1, 3, 4, 5, 8, 9, all with consent to share and to show their image.
+5. B5. No reference hardware (no oximeter, no band). The only possible reference is a phone finger app (item 1).
+6. B6. No merged indicator. Signals stay separate, grouped by input source: the webcam gives pose, face landmarks, emotions, fatigue signs and pulse; the gamepad gives its own input streams. Pulse is one webcam signal among the others and carries a quality mark; readings below the gate are left out.

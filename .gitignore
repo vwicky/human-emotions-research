@@ -27,7 +27,8 @@ DerivedData/
 xcuserdata/
 
 # data, model weights and recordings stay local (licences, size, privacy)
-data/
+/data/
+research/data/
 models/*
 !models/README.md
 *.onnx

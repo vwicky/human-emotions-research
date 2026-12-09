@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PX4 X500 with the mono camera moved forward and up, so the propellers stay out of the view. -->
+<sdf version="1.9">
+  <model name="x500_fpv">
+    <include merge="true">
+      <uri>model://x500</uri>
+    </include>
+    <include merge="true">
+      <uri>model://mono_cam</uri>
+      <pose>0.20 0 0.34 0 0 0</pose>
+    </include>
+    <joint name="CameraJoint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_link</child>
+      <pose relative_to="base_link">0.20 0 0.34 0 0 0</pose>
+    </joint>
+  </model>
+</sdf>

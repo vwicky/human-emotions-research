@@ -47,6 +47,32 @@ def make_textures():
     base *= (0.95 + 0.05 * stripes)[None, :, None]
     Image.fromarray((base.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'grass.png')
 
+    # grass relief: a normal map from fine noise, so light catches the surface at low height
+    height = 0.6 * _noise(size, 4, rng) + 0.4 * rng.random((size, size))
+    gy, gx = np.gradient(height)
+    normal = np.stack([-gx * 4, -gy * 4, np.ones_like(height)], axis=-1)
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8)).save(TEXTURES / 'grass_normal.png')
+
+    # gate frame: orange with black diagonal bands, as on race and inspection gates
+    yy, xx = np.mgrid[0:256, 0:1024]
+    band = ((xx + yy) // 64) % 2 == 0
+    frame = np.where(band[..., None], np.array([255, 120, 0]), np.array([25, 25, 25])).astype(np.uint8)
+    Image.fromarray(frame).save(TEXTURES / 'gate_frame.png')
+    Image.fromarray(np.ascontiguousarray(np.rot90(frame))).save(TEXTURES / 'gate_post.png')
+
+    # building facades: plaster colour with rows of windows (three colour schemes)
+    for k, (wall, glass) in enumerate([((205, 196, 180), (70, 95, 120)),
+                                       ((180, 120, 95), (60, 80, 100)),
+                                       ((150, 160, 170), (40, 60, 85))]):
+        img = Image.new('RGB', (512, 512), wall)
+        d = ImageDraw.Draw(img)
+        for row in range(4):
+            for col in range(6):
+                x0, y0 = 22 + col * 82, 30 + row * 122
+                d.rectangle([x0, y0, x0 + 46, y0 + 70], fill=glass, outline=(240, 240, 240), width=4)
+        img.save(TEXTURES / f'facade_{k}.png')
+
     font = ImageFont.truetype(FONT, 300)
     small_font = ImageFont.truetype(FONT, 120)
 
@@ -76,10 +102,11 @@ def make_textures():
 
 # ---------------------------------------------------------------- SDF pieces
 
-def material(rgb=None, texture=None):
+def material(rgb=None, texture=None, normal=None):
     if texture:
+        normal_map = f'<normal_map>{TEX}/{normal}</normal_map>' if normal else ''
         return (f'<material><diffuse>1 1 1 1</diffuse><specular>0.1 0.1 0.1 1</specular>'
-                f'<pbr><metal><albedo_map>{TEX}/{texture}</albedo_map>'
+                f'<pbr><metal><albedo_map>{TEX}/{texture}</albedo_map>{normal_map}'
                 f'<roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material>')
     r, g, b = rgb
     return (f'<material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse>'
@@ -99,10 +126,11 @@ def gate_model(gate, opening):
     bottom = gate.z - w / 2 - t / 2
     side = w / 2 + t / 2
     post_h = top + t / 2
-    orange = material((1.0, 0.45, 0.0))
+    orange = material(texture='gate_frame.png')
+    upright = material(texture='gate_post.png')
     links = [
-        box_link('post_left', (0, side, post_h / 2, 0, 0, 0), (t, t, post_h), orange),
-        box_link('post_right', (0, -side, post_h / 2, 0, 0, 0), (t, t, post_h), orange),
+        box_link('post_left', (0, side, post_h / 2, 0, 0, 0), (t, t, post_h), upright),
+        box_link('post_right', (0, -side, post_h / 2, 0, 0, 0), (t, t, post_h), upright),
         box_link('bar_top', (0, 0, top, 0, 0, 0), (t, w + 2 * t, t), orange),
         box_link('number', (0, 0, top + 0.55, 0, 0, 0), (0.04, 1.0, 0.7), material(texture=f'gate_{gate.number}.png')),
     ]
@@ -133,38 +161,54 @@ def ground_model():
             y = -half + GROUND_TILE * (j + 0.5)
             tiles.append(f'<visual name="tile_{i}_{j}"><pose>{x} {y} 0 0 0 0</pose>'
                          f'<geometry><plane><normal>0 0 1</normal><size>{GROUND_TILE} {GROUND_TILE}</size></plane></geometry>'
-                         f'{material(texture="grass.png")}</visual>')
+                         f'{material(texture="grass.png", normal="grass_normal.png")}</visual>')
     return ('<model name="ground_plane"><static>true</static><link name="link">'
             '<collision name="collision"><geometry><plane><normal>0 0 1</normal><size>1 1</size></plane></geometry>'
             '<surface><friction><ode/></friction><bounce/><contact/></surface></collision>'
             f'{"".join(tiles)}</link></model>')
 
 
+FUEL = 'https://fuel.gazebosim.org/1.0/OpenRobotics/models'   # CC0 models, cached locally
+COURSE_BOX = (50.0, 90.0)   # |x|, |y| that holds the route of every variant; scenery stays outside
+
+
+def fuel(model, name, x, y, yaw=0.0):
+    return (f'<include><uri>{FUEL}/{model}</uri><name>{name}</name>'
+            f'<pose>{x:.2f} {y:.2f} 0 0 0 {yaw:.2f}</pose></include>')
+
+
 def scenery():
-    """Trees and buildings around the course, for depth and motion cues; none on the route."""
+    """Trees and buildings around the course, for depth and motion cues; none near any route."""
     rng = np.random.default_rng(2026)
+
+    def outside_point(r_min, r_max):
+        while True:
+            r, a = rng.uniform(r_min, r_max), rng.uniform(0, 2 * math.pi)
+            x, y = r * math.cos(a), r * math.sin(a)
+            if abs(x) > COURSE_BOX[0] or abs(y) > COURSE_BOX[1]:
+                return x, y
+
     parts = []
-    for i in range(40):
-        r = rng.uniform(70, 150)
-        a = rng.uniform(0, 2 * math.pi)
-        x, y, h = r * math.cos(a), r * math.sin(a), rng.uniform(5, 10)
-        trunk = '<geometry><cylinder><radius>0.3</radius><length>{:.2f}</length></cylinder></geometry>'.format(h * 0.5)
-        crown = '<geometry><sphere><radius>{:.2f}</radius></sphere></geometry>'.format(h * 0.3)
-        parts.append(
-            f'<model name="tree_{i}"><static>true</static><pose>{x:.2f} {y:.2f} 0 0 0 0</pose><link name="l">'
-            f'<visual name="trunk"><pose>0 0 {h * 0.25:.2f} 0 0 0</pose>{trunk}{material((0.35, 0.24, 0.12))}</visual>'
-            f'<visual name="crown"><pose>0 0 {h * 0.65:.2f} 0 0 0</pose>{crown}{material((0.13, 0.38, 0.12))}</visual>'
-            f'<collision name="c"><pose>0 0 {h * 0.25:.2f} 0 0 0</pose>{trunk}</collision></link></model>')
-    for i in range(10):
-        a = 2 * math.pi * i / 10 + 0.2
-        r = rng.uniform(110, 170)
-        w, d, h = rng.uniform(8, 20), rng.uniform(8, 20), rng.uniform(6, 25)
-        grey = rng.uniform(0.45, 0.75)
+    for i in range(70):
+        x, y = outside_point(55, 170)
+        parts.append(fuel('Oak tree' if i % 3 else 'Pine Tree', f'tree_{i}', x, y, rng.uniform(0, 6.28)))
+    for i in range(9):
+        a = 2 * math.pi * i / 9 + 0.3
+        r = rng.uniform(115, 165)
+        w, d, h = rng.uniform(10, 22), rng.uniform(10, 18), rng.choice([6.0, 9.0, 12.0, 18.0])
+        facade = material(texture=f'facade_{i % 3}.png')
+        roof = material((0.32, 0.30, 0.30))
         parts.append(
             f'<model name="building_{i}"><static>true</static>'
-            f'<pose>{r * math.cos(a):.2f} {r * math.sin(a):.2f} 0 0 0 {a:.2f}</pose>'
-            f'{box_link("l", (0, 0, h / 2, 0, 0, 0), (w, d, h), material((grey, grey, grey * 1.05)))}</model>')
+            f'<pose>{r * math.cos(a):.2f} {r * math.sin(a):.2f} 0 0 0 {a + math.pi / 2:.2f}</pose>'
+            f'{box_link("walls", (0, 0, h / 2, 0, 0, 0), (w, d, h), facade)}'
+            f'{box_link("roof", (0, 0, h + 0.15, 0, 0, 0), (w + 0.4, d + 0.4, 0.3), roof)}</model>')
     return ''.join(parts)
+
+
+def pad_cones(prefix, x, y):
+    return ''.join(fuel('Construction Cone', f'{prefix}_cone_{k}', x + dx, y + dy)
+                   for k, (dx, dy) in enumerate([(2.2, 2.2), (2.2, -2.2), (-2.2, 2.2), (-2.2, -2.2)]))
 
 
 WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
@@ -211,6 +255,10 @@ def make_world(variant, level):
     parts = [WORLD_HEAD.format(name=name), ground_model(), scenery()]
     parts.append(pad_model('pad_start', 0, 0, 'pad_start.png'))
     parts.append(pad_model('pad_land', *course.landing_pad(variant), 'pad_land.png'))
+    parts.append(pad_cones('start', 0, 0))
+    # the drone is part of the world; PX4 attaches to it (PX4_GZ_MODEL_NAME=x500_fpv_0)
+    parts.append('<include><uri>model://x500_fpv</uri><name>x500_fpv_0</name><pose>0 0 0 0 0 0</pose></include>')
+    parts.append(pad_cones('land', *course.landing_pad(variant)))
     parts += [gate_model(g, lvl.gate_opening) for g in course.gates(variant)]
     parts += [pole_model(i + 1, x, y) for i, (x, y) in enumerate(course.poles(variant))]
     parts.append('\n  </world>\n</sdf>\n')

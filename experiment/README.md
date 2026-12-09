@@ -1,0 +1,28 @@
+# UAV operator experiment
+
+| Path | Content |
+|---|---|
+| [sim/course.py](sim/course.py) | course geometry (gates, slalom, pads), variants a to d, levels easy, medium, hard |
+| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds |
+| [sim/install.sh](sim/install.sh) | links the worlds and models into a PX4-Autopilot checkout |
+| [sim/director.py](sim/director.py) | wind and gusts on the drone, chase camera, target markers |
+| [flight/bridge.py](flight/bridge.py) | MAVLink link, gate tracking, error measures, flight recorder |
+| [pilot/console.py](pilot/console.py) | pilot window: first-person or chase view, flight display, stick input |
+| [fly.py](fly.py) | runs one flight |
+| [distractions](distractions/README.md) | catalogue of distractions |
+
+## Setup
+
+1. PX4-Autopilot with the macOS simulation tools (see notes/08-uav-case.md, "PX4 setup log").
+2. `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
+3. Environment with the Gazebo Python bindings of the PX4 setup:
+   `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`
+   and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy`.
+
+## One flight
+
+1. Start the simulator on the chosen world: `~/tools/px4-sim.sh gz_x500_mono_cam course_a_medium`.
+2. Open QGroundControl (PX4 arms only with a ground station connected).
+3. `GZ_IP=127.0.0.1 experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5`.
+
+The flight is saved to `recordings/<participant>/<time>_f<flight>_<course>_<level>/`: `flight.json` (settings, wind seed), `telemetry.csv` (about 50 rows/s: position, attitude, rates, sticks, wind, next gate, distance from the route, view), `events.jsonl` (arming, gates, impacts, view changes, PX4 messages) and `summary.json` (error measures).

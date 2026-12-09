@@ -1,0 +1,290 @@
+"""Flight bridge: MAVLink link to PX4, gate tracking, error measures and the flight recorder.
+
+Positions are kept in Gazebo world coordinates (ENU: x east, y north, z up), the same frame
+as the course file; PX4 reports NED, which is converted on arrival. Every row and event is
+stamped with the host clock, the same clock as the webcam and the other signals.
+"""
+import csv
+from dataclasses import asdict, dataclass, field
+import json
+import math
+from pathlib import Path
+import time
+
+import numpy as np
+from pymavlink import mavutil
+
+from sim import course
+
+GRAVITY = 9.81
+IMPACT_ACCEL = 25.0     # m/s^2 above gravity counted as an impact (collision or hard landing)
+NEAR_GATE = 10.0        # m from the gate centre within which a plane crossing counts
+PAD_RADIUS = 1.5        # m, landing on the pad
+
+
+# ---------------------------------------------------------------- MAVLink
+
+@dataclass
+class VehicleState:
+    mode: str = '?'
+    armed: bool = False
+    position: np.ndarray = field(default_factory=lambda: np.zeros(3))   # ENU, m
+    velocity: np.ndarray = field(default_factory=lambda: np.zeros(3))   # ENU, m/s
+    attitude: tuple = (0.0, 0.0, 0.0)       # roll, pitch, yaw (rad, PX4 convention)
+    rates: tuple = (0.0, 0.0, 0.0)          # roll, pitch, yaw rate (rad/s)
+    accel: float = GRAVITY                  # magnitude of the measured acceleration, m/s^2
+    battery: float = -1.0                   # remaining, %
+    boot_ms: int = 0
+    messages: list = field(default_factory=list)
+
+
+class MavLink:
+    """Connection on PX4's offboard port; sends stick input like a ground station joystick."""
+
+    def __init__(self, url='udpin:0.0.0.0:14540'):
+        self.conn = mavutil.mavlink_connection(url, source_system=255, source_component=190)
+        self.state = VehicleState()
+
+    def wait_autopilot(self, timeout=30):
+        end = time.time() + timeout
+        while time.time() < end:
+            hb = self.conn.recv_match(type='HEARTBEAT', blocking=True, timeout=1)
+            if hb and hb.autopilot == mavutil.mavlink.MAV_AUTOPILOT_PX4 and hb.get_srcComponent() == 1:
+                self.conn.target_system, self.conn.target_component = hb.get_srcSystem(), 1
+                return True
+        return False
+
+    def poll(self):
+        s = self.state
+        while (m := self.conn.recv_match(blocking=False)) is not None:
+            kind = m.get_type()
+            if kind == 'HEARTBEAT' and m.get_srcComponent() == 1 and m.autopilot == mavutil.mavlink.MAV_AUTOPILOT_PX4:
+                s.mode = mavutil.mode_string_v10(m)
+                s.armed = bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
+            elif kind == 'LOCAL_POSITION_NED':
+                s.position = np.array([m.y, m.x, -m.z])
+                s.velocity = np.array([m.vy, m.vx, -m.vz])
+                s.boot_ms = m.time_boot_ms
+            elif kind == 'ATTITUDE':
+                s.attitude = (m.roll, m.pitch, m.yaw)
+                s.rates = (m.rollspeed, m.pitchspeed, m.yawspeed)
+            elif kind == 'HIGHRES_IMU':
+                s.accel = math.sqrt(m.xacc ** 2 + m.yacc ** 2 + m.zacc ** 2)
+            elif kind == 'SYS_STATUS':
+                s.battery = m.battery_remaining
+            elif kind == 'STATUSTEXT':
+                s.messages.append((time.time(), m.text))
+
+    def sticks(self, pitch, roll, climb, yaw):
+        """All in -1..1; climb 0 holds the height in Position mode."""
+        c = self.conn
+        c.mav.manual_control_send(c.target_system, int(pitch * 1000), int(roll * 1000),
+                                  int(500 + climb * 500), int(yaw * 1000), 0)
+
+    def takeoff(self):
+        self.conn.set_mode('TAKEOFF')
+        self.conn.arducopter_arm()
+
+    def land(self):
+        self.conn.set_mode('LAND')
+
+    def position_mode(self):
+        self.conn.set_mode('POSCTL')
+
+
+# ---------------------------------------------------------------- course progress
+
+@dataclass
+class GateEvent:
+    time: float
+    gate: int
+    result: str            # passed or missed
+    offset: float          # distance from the gate centre at the crossing, m (NaN if not crossed)
+
+
+class GateTracker:
+    """Follows the gates in order: a pass is a crossing of the gate plane inside the opening."""
+
+    def __init__(self, variant, opening):
+        self.gates = course.gates(variant)
+        self.half = opening / 2
+        self.current = 0
+        self.events = []
+        self._last = None
+
+    def _local(self, gate, p):
+        dx, dy, dz = p[0] - gate.x, p[1] - gate.y, p[2] - gate.z
+        along = dx * math.cos(gate.yaw) + dy * math.sin(gate.yaw)
+        across = -dx * math.sin(gate.yaw) + dy * math.cos(gate.yaw)
+        return along, across, dz
+
+    def update(self, t, p):
+        """Feed a position; returns the new gate events."""
+        new = []
+        if self._last is not None and self.current < len(self.gates):
+            # a crossing of the next gate's plane also settles the current one as missed
+            for k in (self.current, self.current + 1):
+                if k >= len(self.gates):
+                    break
+                gate = self.gates[k]
+                a0, c0, z0 = self._local(gate, self._last)
+                a1, c1, z1 = self._local(gate, p)
+                if a0 < 0 <= a1:
+                    f = -a0 / (a1 - a0)
+                    across, up = c0 + f * (c1 - c0), z0 + f * (z1 - z0)
+                    if abs(across) > NEAR_GATE:
+                        continue
+                    inside = abs(across) < self.half and abs(up) < self.half
+                    for skipped in range(self.current, k):
+                        new.append(GateEvent(t, skipped + 1, 'missed', float('nan')))
+                    new.append(GateEvent(t, k + 1, 'passed' if inside else 'missed', math.hypot(across, up)))
+                    self.current = k + 1
+                    break
+        self._last = p.copy()
+        self.events += new
+        return new
+
+    @property
+    def next_gate(self):
+        return self.current + 1 if self.current < len(self.gates) else None
+
+
+def route_points(variant):
+    """Ideal route: start pad, gate centres, landing pad (at a takeoff height of 2.5 m)."""
+    pts = [(0.0, 0.0, 2.5)] + [(g.x, g.y, g.z) for g in course.gates(variant)]
+    pts.append((*course.landing_pad(variant), 2.5))
+    return np.array(pts)
+
+
+def distance_to_route(p, pts):
+    best = math.inf
+    for a, b in zip(pts[:-1], pts[1:]):
+        ab = b - a
+        f = np.clip(np.dot(p - a, ab) / np.dot(ab, ab), 0, 1)
+        best = min(best, float(np.linalg.norm(p - (a + f * ab))))
+    return best
+
+
+# ---------------------------------------------------------------- recorder
+
+TELEMETRY_FIELDS = [
+    'host_time', 'boot_ms', 'mode', 'armed', 'x', 'y', 'z', 'vx', 'vy', 'vz',
+    'roll', 'pitch', 'yaw', 'roll_rate', 'pitch_rate', 'yaw_rate', 'accel', 'battery',
+    'stick_pitch', 'stick_roll', 'stick_climb', 'stick_yaw',
+    'wind_speed', 'wind_dir', 'wind_gust', 'wind_fx', 'wind_fy',
+    'next_gate', 'route_dev', 'view',
+]
+
+
+class FlightRecorder:
+    """Writes telemetry.csv (about 50 rows/s), events.jsonl and summary.json for one flight."""
+
+    def __init__(self, folder, meta):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.meta = meta
+        (self.folder / 'flight.json').write_text(json.dumps(meta, indent=2))
+        self._tel = open(self.folder / 'telemetry.csv', 'w', newline='')
+        self.telemetry = csv.DictWriter(self._tel, fieldnames=TELEMETRY_FIELDS)
+        self.telemetry.writeheader()
+        self._events = open(self.folder / 'events.jsonl', 'w')
+
+    def row(self, **values):
+        self.telemetry.writerow(values)
+
+    def event(self, kind, **data):
+        record = {'host_time': time.time(), 'event': kind, **data}
+        self._events.write(json.dumps(record) + '\n')
+        self._events.flush()
+        return record
+
+    def close(self, summary):
+        self._tel.close()
+        self._events.close()
+        (self.folder / 'summary.json').write_text(json.dumps(summary, indent=2))
+
+
+# ---------------------------------------------------------------- one flight
+
+class Flight:
+    """Ties the MAVLink state, the gate tracker and the recorder; computes the error measures."""
+
+    def __init__(self, mav, variant, level_name, recorder):
+        level = course.LEVELS[level_name]
+        self.mav, self.recorder = mav, recorder
+        self.variant, self.level = variant, level
+        self.tracker = GateTracker(variant, level.gate_opening)
+        self.route = route_points(variant)
+        self.pad = np.array(course.landing_pad(variant))
+        self.t_armed = self.t_disarmed = None
+        self.was_armed = False
+        self.impacts = 0
+        self._last_impact = 0.0
+        self.deviation, self.rates = [], []
+        self.max_tilt = 0.0
+
+    def step(self, sticks, wind, view):
+        s, now = self.mav.state, time.time()
+        if s.armed and not self.was_armed:
+            self.t_armed = now
+            self.recorder.event('armed')
+        if self.was_armed and not s.armed:
+            self.t_disarmed = now
+            self.recorder.event('disarmed', x=float(s.position[0]), y=float(s.position[1]))
+        self.was_armed = s.armed
+
+        dev = float('nan')
+        if s.armed and s.position[2] > 0.5:
+            dev = distance_to_route(s.position, self.route)
+            self.deviation.append(dev)
+            self.rates.append(s.rates)
+            self.max_tilt = max(self.max_tilt, math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))))
+            for e in self.tracker.update(now, s.position):
+                self.recorder.event('gate', **asdict(e))
+        if s.armed and abs(s.accel - GRAVITY) > IMPACT_ACCEL and now - self._last_impact > 1.0:
+            self.impacts += 1
+            self._last_impact = now
+            self.recorder.event('impact', accel=s.accel, z=float(s.position[2]))
+        while s.messages:
+            t, text = s.messages.pop(0)
+            self.recorder.event('px4_message', text=text, px4_time=t)
+
+        self.recorder.row(
+            host_time=f'{now:.4f}', boot_ms=s.boot_ms, mode=s.mode, armed=int(s.armed),
+            x=f'{s.position[0]:.3f}', y=f'{s.position[1]:.3f}', z=f'{s.position[2]:.3f}',
+            vx=f'{s.velocity[0]:.3f}', vy=f'{s.velocity[1]:.3f}', vz=f'{s.velocity[2]:.3f}',
+            roll=f'{s.attitude[0]:.4f}', pitch=f'{s.attitude[1]:.4f}', yaw=f'{s.attitude[2]:.4f}',
+            roll_rate=f'{s.rates[0]:.4f}', pitch_rate=f'{s.rates[1]:.4f}', yaw_rate=f'{s.rates[2]:.4f}',
+            accel=f'{s.accel:.3f}', battery=s.battery,
+            stick_pitch=f'{sticks[0]:.3f}', stick_roll=f'{sticks[1]:.3f}',
+            stick_climb=f'{sticks[2]:.3f}', stick_yaw=f'{sticks[3]:.3f}',
+            wind_speed=f'{wind.speed:.3f}', wind_dir=f'{wind.direction:.4f}', wind_gust=f'{wind.gust:.3f}',
+            wind_fx=f'{wind.force[0]:.3f}', wind_fy=f'{wind.force[1]:.3f}',
+            next_gate=self.tracker.next_gate or 0, route_dev='' if math.isnan(dev) else f'{dev:.3f}', view=view)
+
+    @property
+    def finished(self):
+        return self.t_disarmed is not None
+
+    def summary(self):
+        events = self.tracker.events
+        passed = [e for e in events if e.result == 'passed']
+        rates = np.array(self.rates) if self.rates else np.zeros((1, 3))
+        s = self.mav.state
+        landing = float(np.linalg.norm(s.position[:2] - self.pad))
+        return {
+            **self.recorder.meta,
+            'gates_total': len(self.tracker.gates),
+            'gates_passed': len(passed),
+            'gates_missed': len(self.tracker.gates) - len(passed),
+            'mean_gate_offset_m': float(np.mean([e.offset for e in passed])) if passed else None,
+            'route_dev_mean_m': float(np.mean(self.deviation)) if self.deviation else None,
+            'route_dev_max_m': float(np.max(self.deviation)) if self.deviation else None,
+            'jiggle_rate_rms_deg_s': float(np.degrees(np.sqrt(np.mean(rates[:, :2] ** 2)))),
+            'max_tilt_deg': self.max_tilt,
+            'impacts': self.impacts,
+            'crashed': self.max_tilt > 70,
+            'landing_distance_m': landing,
+            'landed_on_pad': landing <= PAD_RADIUS,
+            'flight_time_s': (self.t_disarmed or time.time()) - self.t_armed if self.t_armed else None,
+        }

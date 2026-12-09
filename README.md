@@ -20,5 +20,6 @@ Methods and tools for determining the emotional state of human operators with ar
 5. [Expression channel survey](notes/05-expression-survey.md): classical features, datasets, ready-made models, candidate research questions
 6. [Pulse survey](notes/06-pulse-survey.md): methods, accuracy evidence, datasets, tools, reference sensors
 7. [Load evaluation survey](notes/07-load-evaluation-survey.md): evidence per channel, metrics, statistics for one participant, evaluation designs
+8. [UAV operator case](notes/08-uav-case.md): related studies, simulator choice, flight protocol, targets and feature subset
 
 Open questions of the surveys are collected in [notes/open-questions.md](notes/open-questions.md). The full survey reports with their sources are in [notes/surveys](notes/surveys).

@@ -10,6 +10,7 @@ Methods and tools for determining the emotional state of human operators with ar
 |---|---|
 | [docs/task](docs/task) | topic and report requirements |
 | [notes](notes) | working notes: one file per stage of the work |
+| [experiment](experiment) | UAV operator experiment: [distractions](experiment/distractions/README.md), later the course and the flight protocol |
 
 ## Notes
 

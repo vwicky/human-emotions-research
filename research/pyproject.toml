@@ -1,0 +1,51 @@
+[project]
+name = "opstate"
+version = "0.1.0"
+description = "Research toolkit for operator state monitoring: expression models, pulse from video, benchmarks"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "torch>=2.15",
+    "torchvision>=0.29",
+    "numpy>=2.2",
+    "pandas>=2.3",
+    "pyarrow>=18",
+    "pillow>=11",
+    "scipy>=1.15",
+    "scikit-learn>=1.7",
+    "scikit-image>=0.25",
+    "matplotlib>=3.10",
+    "onnx>=1.20",
+    "onnxscript>=0.5",
+    "onnxruntime>=1.32",
+    "onnxconverter-common>=1.16",
+    "mediapipe>=1.3",
+    "opencv-python-headless>=4.12,<5",   # OpenCV 5.1 crashes on the UBFC AVI files (notes/06)
+    "h5py>=3.12",                        # Keras weight files read without TensorFlow
+    "transformers>=4.50",                # ViT export to ONNX only
+    "pyyaml>=6",
+    "tqdm>=4.67",
+]
+
+[project.scripts]
+opstate = "opstate.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff>=0.17"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/opstate"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

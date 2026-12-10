@@ -49,3 +49,6 @@ research/exports/
 
 # photo materials of the course worlds, fetched by experiment/sim/fetch_textures.py (CC0, ambientCG)
 experiment/sim/models/course_assets/textures/acg/
+
+# logs of research runs
+research/results/**/*.log

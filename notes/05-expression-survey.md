@@ -173,3 +173,41 @@ Decided 10 Dec 2026.
 8a. KDEF received 10 Dec (original KDEF & AKDEF, the version other papers report on; KDEF-cropped, -dyn and -chimeric not used): 4900 KDEF images, 70 people x 7 emotions x 5 angles (980 frontal), 0.51 GB with AKDEF. Two files have broken names in the original archive (`AM31H.JPG`, `AF31V.JPG`); the loader skips or maps them. Data budget used so far: FER 0.13 GB, RAVDESS 1.1 GB, UBFC-rPPG 2.3 GB, KDEF 0.51 GB, about 4 GB of 10.
 9. One of the contributions of the work: all approaches (classical features, ready models, pulse methods) are compared locally on the same data and hardware, with accuracy, size and latency.
 10. No TensorFlow anywhere. The DeepFace and mini-Xception Keras models are converted to ONNX once, and everything runs on ONNX Runtime (PyTorch only where a model needs it for conversion).
+
+## 7. Decisions on the comparison protocol (10 Dec 2026)
+
+1. Order: the local comparison runs first; the extraction of the session videos is built afterwards with the chosen model (author's choice; a model-independent first pass was offered).
+2. Session extraction: MediaPipe Face Landmarker (478 landmarks, 52 blendshapes, head pose), full mesh stored per frame; MediaPipe Pose Landmarker added for the upper body.
+3. KDEF: front and half profiles (2 940 images); full profiles left out, since no tracker or expression model handles them.
+4. RAVDESS: frames at 5 per second (every 6th), the clip's emotion is the highest mean probability over its frames; calm is mapped to neutral.
+5. Classical features: each with a linear and an RBF SVM, tuned on the FER2013 public test split.
+6. Test protocol from section 3: FER+ majority labels on the FER2013 private test split; 7-class models scored without the contempt images; accuracy, macro-F1, calibration (ECE), model size, latency.
+7. Go-ahead for the downloads of the four ready models (about 390 MB) and about 45 minutes of computing in stages.
+
+## 8. Results of the local comparison (10 Dec 2026)
+
+Full table: [../research/results/compare/summary.md](../research/results/compare/summary.md). Accuracy over 7 classes; a missed face counts as an error; latency for one face on this Mac (M5 Max, ONNX Runtime on the CPU, 1 thread).
+
+| Method | FER+ test | KDEF front | KDEF half | RAVDESS clip | Size | Latency |
+|---|---|---|---|---|---|---|
+| FER+ VGG13 | 83.8 % (ECE 0.018) | 57.2 % | 40.0 % | 37.1 % | 35 MB | 1.6 ms |
+| ViT (trpakov) | 68.0 % (ECE 0.228) | 75.6 % | 64.6 % | 58.3 % | 345 MB | 49 ms (27 ms on 4 threads) |
+| mini-Xception | 67.4 % (ECE 0.056) | 67.0 % | 48.6 % | 49.6 % | 0.28 MB | 0.38 ms |
+| DeepFace | 58.3 % (ECE 0.268) | 51.8 % | 36.6 % | 40.4 % | 6 MB | 0.34 ms |
+| Geometry + RBF SVM | 73.4 % (79.1 % where a face was found, 92.8 % of images) | 41.2 % | 32.4 % | 32.5 % | 91 MB | 7.3 ms + 3.4 ms tracker |
+| HOG + RBF SVM | 73.1 % | 31.7 % | 21.0 % | 30.0 % | 157 MB | 13.2 ms |
+| LBP + RBF SVM | 72.4 % | 32.9 % | 20.2 % | 29.2 % | 382 MB | 19.9 ms |
+| Geometry + linear SVM | 71.6 % | 36.5 % | 31.2 % | 25.4 % | 0.09 MB | 0.08 ms |
+| LBP + linear SVM | 64.4 % | 34.4 % | 19.0 % | 32.1 % | 0.19 MB | 0.21 ms |
+| HOG + linear SVM | 60.2 % | 28.6 % | 14.0 % | 28.7 % | 0.08 MB | 0.21 ms |
+| PCA + LDA + RBF SVM | 52.1 % | 14.5 % | 14.9 % | 18.8 % | 3.9 MB | 0.83 ms |
+| PCA + LDA + linear SVM | 49.7 % | 13.8 % | 14.5 % | 18.8 % | 1.5 MB | 0.14 ms |
+
+Checks of the converted models: each reaches its authors' accuracy on FER+ (VGG13 83.8 % against 85.0 %, DeepFace 58.3 % against 57.4 %, mini-Xception 67.4 % against 66 %, ViT 68 to 71 % against 71 %), so the conversions without TensorFlow are correct.
+
+Findings:
+1. In-domain accuracy does not predict accuracy on other faces. VGG13 is best on FER+ and well calibrated, but falls to 57 % on front KDEF and 37 % on RAVDESS; the classical methods with RBF kernels reach 72 to 73 % on FER+ (above three ready models) and fall to 15 to 41 % elsewhere, near chance (14 %) for PCA + LDA and on half profiles.
+2. The ViT generalises best (75.6 % front KDEF, 58.3 % RAVDESS, above the published frame-voting baseline of 54.2 %), at 1 200 times the size of mini-Xception and about 130 times its latency; its probabilities are overconfident (ECE 0.228).
+3. mini-Xception is the best trade-off: second on both other-condition sets, 0.28 MB, 0.38 ms, ECE 0.056.
+4. Among the classical families, geometry is the most robust off FER (41 % front KDEF, 31 to 32 % half profiles), and the only one whose accuracy holds on half profiles; HOG and LBP depend on FER's framing and grey 48 px look.
+5. The RBF kernel adds 7 to 13 points on FER+ over the linear one for HOG and LBP (the literature reported about 1 point), at 1 000 times the size (support vectors) and 50 to 100 times the latency.

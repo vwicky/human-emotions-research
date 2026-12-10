@@ -1,0 +1,26 @@
+# Research toolkit
+
+Python package `opstate` (environment: `uv sync` in this folder) for the method comparisons of the work.
+
+| Module | Content |
+|---|---|
+| `opstate.data.ferplus` | FER2013 images with the FER+ labels, label processing of the FER+ authors |
+| `opstate.baselines` | HOG and LBP features, MediaPipe landmark geometry |
+| `opstate.compare.convert` | the four ready expression models to ONNX, without TensorFlow (Keras weights read with h5py) |
+| `opstate.compare.ready` | the ready models behind one interface (ONNX Runtime, FER+ class order) |
+| `opstate.compare.faces` | KDEF and RAVDESS test sets as MediaPipe face crops |
+| `opstate.compare.classical` | four classical feature families with linear and RBF SVMs |
+| `opstate.compare.evaluate` | the comparison: `ready`, `classical`, `latency`, `report` stages |
+| `opstate.train`, `opstate.models` | training of own models (kept as a possible extension; not used, decision A6 in notes/05) |
+
+Data (`data/`, not in git): `data/raw` holds the datasets (FER2013 + FER+ labels, KDEF, RAVDESS, UBFC-rPPG), `data/models` the downloaded and converted models, `data/processed` caches and fitted classifiers.
+
+Run the expression comparison:
+
+    uv run python -m opstate.compare.convert
+    uv run python -m opstate.compare.evaluate ready
+    uv run python -m opstate.compare.evaluate classical    # about 50 minutes (RBF SVMs)
+    uv run python -m opstate.compare.evaluate latency
+    uv run python -m opstate.compare.evaluate report       # results/compare/summary.md
+
+Results: `results/compare/` (one JSON per method with all metrics and confusion matrices, the scores per test sample, `summary.md`).

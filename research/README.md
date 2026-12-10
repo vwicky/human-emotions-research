@@ -14,6 +14,7 @@ Python package `opstate` (environment: `uv sync` in this folder) for the method 
 | `opstate.extract.face` | MediaPipe face (mesh, blendshapes, head pose, skin regions) and upper-body tracking |
 | `opstate.extract.rppg` | pulse methods GREEN, ICA, CHROM, POS, LGI, OMIT with SNR and peak-ratio quality indices |
 | `opstate.extract.ubfc` | check of the pulse pipeline on UBFC-rPPG (windows kept for the quality-gate study) |
+| `opstate.extract.pulse_gate` | quality gate study for the pulse: error against coverage, window length, transfer to unseen subjects |
 | `opstate.extract.session` | extraction of all webcam signals from a session video, per frame, per second and per segment |
 | `opstate.train`, `opstate.models` | training of own models (kept as a possible extension; not used, decision A6 in notes/05) |
 
@@ -28,6 +29,14 @@ Run the expression comparison:
     uv run python -m opstate.compare.evaluate report       # results/compare/summary.md
 
 Results: `results/compare/` (one JSON per method with all metrics and confusion matrices, the scores per test sample, `summary.md`).
+
+Run the pulse quality gate study (decision B1):
+
+    uv run python -m opstate.extract.pulse_gate traces     # face tracking of the UBFC videos, cached (about 1 min)
+    uv run python -m opstate.extract.pulse_gate windows    # about 30 s
+    uv run python -m opstate.extract.pulse_gate report [recordings/.../pulse.parquet ...]
+
+Results: `results/pulse/` (`gate_summary.md`, `gate.json`, `gate.png`, the windows in `gate_windows.csv`).
 
 Extract the webcam signals of a participant's sessions (about a third of the video's length):
 

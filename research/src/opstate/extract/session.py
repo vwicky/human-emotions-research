@@ -12,7 +12,9 @@ Output in recordings/<participant>/extract/<video name>/:
 - pulse.parquet     every second: heart rate of 6 methods over 10 s windows with quality indices
 - signals.parquet   every second: blinks, eye closure, yawns, strain, head and body motion,
                     emotions, pulse
-- segments.csv      the signals per rest, flight and rating segment of the session
+- pulse15.parquet   every second: POS over 15 s windows, for the pulse per segment
+- segments.csv      the signals per rest, flight and rating segment of the session; pulse as the
+                    median of the 15 s windows that pass the quality gate, only when enough pass
 
 Signals stay separate, grouped by source (decision B6); nothing is merged into one score.
 """
@@ -47,6 +49,14 @@ BLINK_MAX_FRAMES = 15
 PERCLOS_FRACTION = 0.8
 YAWN_OPEN, YAWN_SECONDS = 0.5, 1.0
 STRAIN = ("browDownLeft", "browDownRight", "eyeSquintLeft", "eyeSquintRight")   # decision C7
+# Pulse per segment (quality gate study, notes/06 section 11): POS over 15 s windows every 1 s; a
+# window passes when its SNR is at least the threshold that keeps 75 % of the UBFC windows of that
+# length; a segment's pulse counts as measurable only when at least 60 % of its windows pass (on UBFC
+# the four good subjects keep 83 to 100 %, the two weak ones 52 % and 9 %). Otherwise the segment's
+# pulse is left out (NaN), not averaged from noise.
+SEGMENT_PULSE_WINDOW = 15.0
+SEGMENT_PULSE_SNR = -0.21
+SEGMENT_PULSE_MIN_SHARE = 0.6
 
 
 def _frames(video: Path) -> tuple[pd.DataFrame, cv2.VideoCapture]:
@@ -229,11 +239,24 @@ def signals(out: Path) -> pd.DataFrame:
     return sig
 
 
+def _pulse15(out: Path) -> pd.DataFrame:
+    """POS over 15 s windows every 1 s on the host clock, computed once from the frame table."""
+    target = out / "pulse15.parquet"
+    if not target.exists():
+        frames = pd.read_parquet(out / "frames.parquet")
+        rows = rppg.windows(frames.t.to_numpy(), _skin(frames, REGIONS), length=SEGMENT_PULSE_WINDOW,
+                            methods=("pos",))
+        pd.DataFrame(rows, columns=["t_start", "t_end", "pos_hr", "pos_snr", "pos_peak_ratio"]).to_parquet(
+            target, index=False)
+    return pd.read_parquet(target)
+
+
 def segments(video: Path, out: Path) -> pd.DataFrame:
     """The per-second signals averaged per segment of the session log (rest, flights, ratings)."""
     n = video.stem.split("_")[1]
     log = video.parent / f"session_{n}.jsonl"
     sig = pd.read_parquet(out / "signals.parquet")
+    p15 = _pulse15(out)
     events = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     spans, open_ = [], {}
     for e in events:
@@ -261,12 +284,15 @@ def segments(video: Path, out: Path) -> pd.DataFrame:
         row = {"segment": kind, "flight": flight, "folder": folder, "t_start": t1, "t_end": t2,
                "seconds": float(t2 - t1), "covered_seconds": int(m.sum()), **agg.to_dict()}
         if "pos_hr" in sig:
-            for gate in (None, 0.0, 3.0):
-                hr = sig.loc[m, "pos_hr"] if gate is None else sig.loc[m & (sig.pos_snr > gate), "pos_hr"]
-                key = "pos_hr_median" if gate is None else f"pos_hr_median_snr{gate:g}"
-                row[key] = float(hr.median()) if len(hr) else np.nan
-                if gate is not None:
-                    row[f"pos_coverage_snr{gate:g}"] = float((sig.loc[m, "pos_snr"] > gate).mean())
+            row["pos_hr_median_ungated"] = float(sig.loc[m, "pos_hr"].median())
+        if len(p15):
+            inside = p15[(p15.t_start >= t1) & (p15.t_end < t2)]
+            passed = inside[inside.pos_snr >= SEGMENT_PULSE_SNR]
+            share = len(passed) / len(inside) if len(inside) else 0.0
+            row["pulse_windows"] = len(inside)
+            row["pulse_pass_share"] = share
+            row["pulse_measurable"] = bool(len(inside) and share >= SEGMENT_PULSE_MIN_SHARE)
+            row["pulse_hr"] = float(passed.pos_hr.median()) if row["pulse_measurable"] else np.nan
         row["blinks_per_min"] = float(sig.loc[m, "blinks"].sum() / max(m.sum(), 1) * 60)
         row["yawns"] = int(sig.loc[m, "yawns"].sum())
         rows.append(row)

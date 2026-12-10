@@ -33,12 +33,12 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 | Level | Distractions per flight | Types drawn from | Minimum gap |
 |---|---|---|---|
 | easy | 0 to 1 | D1, D2, D6, D8 | 30 s |
-| medium | 2 to 3 | D1 to D6, D8 | 20 s |
-| hard | 4 to 5 | D1 to D6, D8 | 12 s |
+| medium | 2 to 3 | D1, D2, D4, D5, D6, D8 | 20 s |
+| hard | 4 to 5 | D1, D2, D4, D5, D6, D8 | 12 s |
 
 Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 8 s away from any other onset (on hard about 2 % of flights get one event fewer, when no free time is left).
 
-The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2, D8 and D9, flight 3 D3, D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
+The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2, D8 and D9, flight 3 D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
 
 ## 4. What is logged per event
 
@@ -74,3 +74,4 @@ Code: [pilot/distractions.py](../pilot/distractions.py) (schedule, types, scorin
 3. Radio calls are spoken by the system voice and shown in the app's radio panel with a message log.
 4. Distractions are tied to the difficulty level (schedule in section 3), not a separate factor.
 5. Added later the same day at the author's request: D9 video interference, at random times, reported by the pilot with the acknowledge key (not tied to the link alarm).
+6. D3 (airspace advisory) dropped the same evening by the author after flying it: ignoring the call had no effect on the flight, so it was a call to ignore rather than a task. Its code stays for reference; it is no longer scheduled.

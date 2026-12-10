@@ -10,14 +10,15 @@ import math
 # level: (fewest, most, types, minimum gap in s)
 SCHEDULE = {
     'easy': (0, 1, ['D1', 'D2', 'D6', 'D8'], 30.0),
-    'medium': (2, 3, ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D8'], 20.0),
-    'hard': (4, 5, ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D8'], 12.0),
+    'medium': (2, 3, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 20.0),
+    'hard': (4, 5, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 12.0),
 }
 # D9 (video interference) is drawn separately: (fewest, most) per flight
 INTERFERENCE = {'easy': (0, 1), 'medium': (1, 2), 'hard': (2, 3)}
 INTERFERENCE_GAP = 8.0  # s between a D9 onset and any other onset
 # onboarding flights show every type once, so the responses are learnt before measured flights
-ONBOARDING = {1: [], 2: ['D2', 'D8', 'D9'], 3: ['D3', 'D4', 'D6'], 4: ['D1', 'D5']}
+# D3 (airspace advisory) was dropped on 10 Dec 2026 by the author: ignoring it had no effect on the flight
+ONBOARDING = {1: [], 2: ['D2', 'D8', 'D9'], 3: ['D4', 'D6'], 4: ['D1', 'D5']}
 FIRST_ONSET = 15.0      # s after the hand-over to the pilot
 WINDOW = 80.0           # s within which onsets are drawn (a flight of the course takes 70 to 120 s)
 CALLSIGN = 'Drone one'

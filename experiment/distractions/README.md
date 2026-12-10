@@ -24,6 +24,7 @@ Distractions are secondary tasks and events that a real UAV operator meets durin
 | D6 | Target spotting | camera view (Gazebo spawns a coloured marker near the route) | a marker appears for a few seconds within the field of view | press the "spot" key | pressed while the marker is visible; false presses counted |
 | D7 | GPS degradation (optional) | PX4 failure injection → QGC | GPS is switched off for some seconds, PX4 falls back to altitude mode and the drone drifts | keep the drone stable by hand, continue when Position mode returns | no crash, distance drifted |
 | D8 | Link quality alarm | the app's status panel (MATB-style system monitoring) | the radio link indicator turns red | press the "ack" key | acknowledged within 10 s; false alarms not counted as errors |
+| D9 | Video interference | the camera view (analog video dropout) | the picture turns to static and blur for 1 to 4 s; the flight display stays readable | keep the drone steady, report with the "ack" key | acknowledged within 5 s after the picture returns (an ack during the interference also counts) |
 
 Wind gusts are part of the difficulty level, not a distraction: they act on the drone, not on the operator's attention.
 
@@ -35,7 +36,9 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 | medium | 2 to 3 | D1 to D6, D8 | 20 s |
 | hard | 4 to 5 | D1 to D6, D8 | 12 s |
 
-The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2 and D8, flight 3 D3, D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
+Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 8 s away from any other onset (on hard about 2 % of flights get one event fewer, when no free time is left).
+
+The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2, D8 and D9, flight 3 D3, D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
 
 ## 4. What is logged per event
 
@@ -52,12 +55,13 @@ Times use the host clock, the same as all other signals. The flight summary adds
 - D5: skip the gate after the next one; not issued when fewer than two gates remain.
 - D6: the sim director places a magenta sphere 12 to 20 m ahead of the drone, up to 4 m to the side, 1 to 4 m high, removed after 6 s.
 - D8: the console's LINK indicator falls from 85 to 98 % to 20 to 32 %, turns red, blinks and beeps every 2 s until acknowledged.
+- D9: the console draws the camera picture strongly blurred (shrunk to 1/28 and enlarged), covered with grey static and torn horizontal bands, with a 0.2 s fade in and out; the flight display, radio panel and indicators stay on top. It costs about 3 ms per drawn frame and does not touch the simulation. Separate from D8 by decision, so the two effects can be told apart in the data.
 
 Responses:
 
 | Action | Keyboard | DualSense |
 |---|---|---|
-| acknowledge (D1, D8) | Space | ✕ |
+| acknowledge (D1, D8, D9) | Space | ✕ |
 | spot a target (D6) | F | ○ |
 | altitude band 1 (below 3 m), 2 (3 to 5 m), 3 (above 5 m) (D2) | 1, 2, 3 | D-pad down, right, up |
 
@@ -69,3 +73,4 @@ Code: [pilot/distractions.py](../pilot/distractions.py) (schedule, types, scorin
 2. Radio calls are in English, as in real aviation radio.
 3. Radio calls are spoken by the system voice and shown in the app's radio panel with a message log.
 4. Distractions are tied to the difficulty level (schedule in section 3), not a separate factor.
+5. Added later the same day at the author's request: D9 video interference, at random times, reported by the pilot with the acknowledge key (not tied to the link alarm).

@@ -542,7 +542,8 @@ class SessionWindow(QMainWindow):
             'Space acknowledge · F mark target · 1, 2, 3 altitude band (below 3 m, 3 to 5 m, above 5 m)<br><br>'
             '<b>Gamepad.</b> Options take off · Create land · Triangle view · Cross acknowledge · '
             'Circle mark target · D-pad down, right, up altitude band<br><br>'
-            'The window closes by itself after landing. Esc twice ends a flight early.', wrap=True))
+            'The window closes by itself after landing. After a crash, R twice (gamepad: Square twice) '
+            'restarts the flight from the start pad. Esc twice ends a flight early.', wrap=True))
         lay.addWidget(c)
         self.flight_status = label('', 'status', wrap=True)
         lay.addWidget(self.flight_status)
@@ -631,6 +632,13 @@ class SessionWindow(QMainWindow):
             QMessageBox.warning(self, 'Flight not recorded',
                                 'The pilot console stopped without saving a result. The attempt is marked void; '
                                 'the simulator restarts for the same flight.')
+            self._show_flight()
+            return
+        if summary.get('ended_by') == 'restart':
+            # kept as data: the attempt counts as a restart of this flight, the flight starts again
+            self.folder.rename(self.folder.with_name(self.folder.name + '_restarted'))
+            p.log(self.session, 'flight_restart', flight=f.flight, crashed=summary.get('crashed'),
+                  flight_time_s=summary.get('flight_time_s'), gates_passed=summary.get('gates_passed'))
             self._show_flight()
             return
         if summary.get('ended_by') != 'landed' or summary.get('flight_time_s') is None:

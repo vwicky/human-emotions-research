@@ -132,13 +132,14 @@ class Participant:
         return [PlannedFlight(**f) for f in self.plan['flights']]
 
     def attempts(self, number):
-        """Result folders of one flight number, oldest first (a void attempt ends in _void)."""
+        """Result folders of one flight number, oldest first (a void attempt ends in _void, a restarted
+        one in _restarted)."""
         return sorted(self.dir.glob(f'*_f{number:02d}_*'))
 
     def result(self, number):
         """The valid attempt of a flight: the last one that is not void and has a rating."""
         for folder in reversed(self.attempts(number)):
-            if not folder.name.endswith('_void') and (folder / 'ratings.json').exists():
+            if not folder.name.endswith(('_void', '_restarted')) and (folder / 'ratings.json').exists():
                 return folder
         return None
 
@@ -185,8 +186,12 @@ class Participant:
             summary = json.loads((folder / 'summary.json').read_text()) if (folder / 'summary.json').exists() else {}
             ratings = json.loads((folder / 'ratings.json').read_text())
             kss = self.session_kss(f.session)
+            restarted = [a for a in self.attempts(f.flight) if a.name.endswith('_restarted')]
+            crashed_before = any(json.loads((a / 'summary.json').read_text()).get('crashed')
+                                 for a in restarted if (a / 'summary.json').exists())
             row = {'participant': self.id, **asdict(f), 'folder': folder.name,
-                   'kss_start': kss.get('start'), 'kss_end': kss.get('end')}
+                   'kss_start': kss.get('start'), 'kss_end': kss.get('end'),
+                   'restarts': len(restarted), 'crashed_before_restart': crashed_before}
             for key in ('ended_by', 'flight_time_s', 'gates_passed', 'gates_missed', 'gate_errors',
                         'mean_gate_offset_m', 'route_dev_mean_m', 'route_dev_max_m', 'jiggle_rate_rms_deg_s',
                         'max_tilt_deg', 'impacts', 'crashed', 'landing_distance_m', 'landed_on_pad',

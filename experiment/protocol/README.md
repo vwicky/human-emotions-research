@@ -36,6 +36,7 @@ Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s wi
 
 ## Rules
 
+- Restart: after a crash or a hopeless start the pilot presses R twice (gamepad: Square twice) within 2 s. The attempt is kept with the suffix `_restarted` (its errors stay in the data), the same flight starts again from the start pad with a fresh simulator and the same settings, and the rating comes once after the final attempt. `flights.csv` gets the number of restarts and whether a restarted attempt had crashed.
 - A flight that ends early for a technical reason (simulator, window, a wrong key) is repeated with the same settings; the attempt is kept with the suffix `_void` and the reason. A flight that ends early in the air because of the pilot is kept as flown.
 - Esc ends a flight only when pressed twice within 2 seconds.
 - QGroundControl must be open (PX4 arms only with a ground station); the session window opens it.

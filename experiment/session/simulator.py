@@ -82,7 +82,9 @@ def _wait_group(pgid, timeout):
 
 def stop_leftovers():
     """Gazebo servers or PX4 instances left by an earlier run would take the ports and topics."""
-    for pattern in ('gz sim --verbose', 'px4_sitl_default/bin/px4'):
+    # exact command shapes of the launcher and its children, so no other process can match
+    for pattern in ('^bash .*/tools/px4-sim.sh', '^make px4_sitl', '^gz sim --verbose',
+                    'px4_sitl_default/bin/px4 '):
         subprocess.run(['pkill', '-9', '-f', pattern], capture_output=True)
     for _ in range(20):
         if subprocess.run(['pgrep', '-f', 'gz sim --verbose'], capture_output=True).returncode != 0:

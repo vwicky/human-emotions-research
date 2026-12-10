@@ -1,4 +1,4 @@
-"""Distractions during a flight: schedule, the seven types and their scoring.
+"""Distractions during a flight: schedule, the eight types and their scoring.
 
 The catalogue, the schedule per level and the success rules are described in
 experiment/distractions/README.md. Every distraction has an onset (the moment the operator can
@@ -6,7 +6,6 @@ perceive it), a required response and an outcome: success, wrong, late or missed
 """
 from dataclasses import dataclass, field
 import math
-import time
 
 # level: (fewest, most, types, minimum gap in s)
 SCHEDULE = {
@@ -14,8 +13,11 @@ SCHEDULE = {
     'medium': (2, 3, ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D8'], 20.0),
     'hard': (4, 5, ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D8'], 12.0),
 }
+# D9 (video interference) is drawn separately: (fewest, most) per flight
+INTERFERENCE = {'easy': (0, 1), 'medium': (1, 2), 'hard': (2, 3)}
+INTERFERENCE_GAP = 8.0  # s between a D9 onset and any other onset
 # onboarding flights show every type once, so the responses are learnt before measured flights
-ONBOARDING = {1: [], 2: ['D2', 'D8'], 3: ['D3', 'D4', 'D6'], 4: ['D1', 'D5']}
+ONBOARDING = {1: [], 2: ['D2', 'D8', 'D9'], 3: ['D3', 'D4', 'D6'], 4: ['D1', 'D5']}
 FIRST_ONSET = 15.0      # s after the hand-over to the pilot
 WINDOW = 80.0           # s within which onsets are drawn (a flight of the course takes 70 to 120 s)
 CALLSIGN = 'Drone one'
@@ -26,21 +28,35 @@ ALT_BANDS = [(0.0, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2, 3
 def plan(level, flight_no, rng):
     """Onset offsets (s after hand-over) and types for one flight."""
     if 1 <= flight_no <= 4:
-        kinds = ONBOARDING[flight_no]
+        kinds = [k for k in ONBOARDING[flight_no] if k != 'D9']
+        n_noise = ONBOARDING[flight_no].count('D9')
         gap = 20.0
     else:
         lo, hi, pool, gap = SCHEDULE[level]
         n = int(rng.integers(lo, hi + 1))
         kinds = list(rng.choice(pool, size=n, replace=n > len(pool)))
-    if not kinds:
+        n_noise = int(rng.integers(INTERFERENCE[level][0], INTERFERENCE[level][1] + 1))
+    times = _draw_times(len(kinds), gap, rng)
+    events = list(zip(times, kinds))
+    # interference is drawn after the others and kept INTERFERENCE_GAP away from every onset
+    for _ in range(n_noise):
+        taken = [t for t, _ in events]
+        for _ in range(1000):
+            t = float(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW))
+            if all(abs(t - u) >= INTERFERENCE_GAP for u in taken):
+                events.append((t, 'D9'))
+                break
+    return sorted(events)
+
+
+def _draw_times(n, gap, rng):
+    if n == 0:
         return []
     for _ in range(1000):
-        times = sorted(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW, size=len(kinds)))
+        times = sorted(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW, size=n))
         if all(b - a >= gap for a, b in zip(times, times[1:])):
-            break
-    else:
-        times = [FIRST_ONSET + i * gap for i in range(len(kinds))]
-    return list(zip(times, kinds))
+            return [float(t) for t in times]
+    return [FIRST_ONSET + i * gap for i in range(n)]
 
 
 @dataclass
@@ -297,8 +313,30 @@ class LinkAlarm(Distraction):
         return True
 
 
+class Interference(Distraction):
+    """D9: the video turns to static and blur for 1 to 4 s; report it with 'ack' within 5 s after it ends."""
+    report_after = 5.0
+
+    def __init__(self, rng, **kw):
+        self.duration = float(rng.uniform(1.0, 4.0))
+        super().__init__(kind='D9', prompt='video interference', variant=f'{self.duration:.1f} s',
+                         required='ack within 5 s after the picture returns', answers_to=('ack',),
+                         deadline=self.duration + self.report_after,
+                         give_up=self.duration + self.report_after, **kw)
+
+    def start(self, ctx):
+        super().start(ctx)
+        ctx.interference(self.duration)
+
+    def respond(self, ctx, action):
+        if action != 'ack':
+            return False
+        self.finish(ctx, 'success', 'ack during' if ctx.now - self.onset < self.duration else 'ack')
+        return True
+
+
 FACTORY = {'D1': LowBattery, 'D2': AltitudeReport, 'D3': Airspace, 'D4': Hold,
-           'D5': SkipGate, 'D6': Target, 'D8': LinkAlarm}
+           'D5': SkipGate, 'D6': Target, 'D8': LinkAlarm, 'D9': Interference}
 
 
 @dataclass
@@ -310,6 +348,7 @@ class Context:
     radio: object
     link: object
     warn: object
+    interference: object = None          # interference(duration): static and blur over the video
     now: float = 0.0
 
 
@@ -320,7 +359,7 @@ class DistractionManager:
         for i, (offset, kind) in enumerate(plan(level, flight_no, rng)):
             cls = FACTORY[kind]
             kw = {'planned': offset, 'index': i + 1}
-            self.pending.append(cls(rng=rng, **kw) if cls is Airspace else cls(**kw))
+            self.pending.append(cls(rng=rng, **kw) if cls in (Airspace, Interference) else cls(**kw))
         self.active, self.finished = [], []
         self.t0 = None
         self.false_responses = []

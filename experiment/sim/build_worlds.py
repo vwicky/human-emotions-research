@@ -239,12 +239,14 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
       <specular>0.2 0.2 0.2 1</specular>
       <attenuation><range>2000</range><linear>0</linear><constant>1</constant><quadratic>0</quadratic></attenuation>
     </light>
+    <!-- open meadow near Zubra, south-east of Lviv (satellite check 10 Dec 2026); the simulated GPS
+         and the QGroundControl map use this place -->
     <spherical_coordinates>
       <surface_model>EARTH_WGS84</surface_model>
       <world_frame_orientation>ENU</world_frame_orientation>
-      <latitude_deg>47.397971057728974</latitude_deg>
-      <longitude_deg>8.546163739800146</longitude_deg>
-      <elevation>0</elevation>
+      <latitude_deg>49.776414</latitude_deg>
+      <longitude_deg>24.065552</longitude_deg>
+      <elevation>290</elevation>
     </spherical_coordinates>
 """
 

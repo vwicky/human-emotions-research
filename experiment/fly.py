@@ -79,7 +79,7 @@ def main():
     link = LinkIndicator(radio.beep)
     console = None
     ctx = Context(mav=mav, tracker=flight.tracker, director=director, radio=radio, link=link,
-                  warn=lambda text: console.warn(text))
+                  warn=lambda text: console.warn(text), interference=lambda d: console.interference(d))
     distractions = DistractionManager(args.level, args.flight, np.random.default_rng(seed + 1), ctx, recorder)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else
@@ -95,7 +95,8 @@ def main():
             summary.update(distractions.summary())
             summary['gate_errors'] = summary['gates_missed'] - len(summary['skipped_gates_instructed'])
             # 'landed': ended by disarming after landing; 'stopped': window closed while airborne or before takeoff
-            summary['ended_by'] = 'landed' if flight.finished else 'stopped'
+            # 'restart': the pilot restarted the flight (session mode)
+            summary['ended_by'] = 'restart' if console.restart else ('landed' if flight.finished else 'stopped')
             result.update(summary)
         return result
 

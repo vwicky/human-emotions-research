@@ -3,17 +3,19 @@
 The view is the drone's own camera (first person) or a chase camera behind it (third person).
 Switch with V, the button in the top right corner, or the triangle button of the gamepad.
 
-Keyboard: T take off, L land, P Position mode, Esc end the flight.
+Keyboard: T take off, L land, P Position mode, Esc end the flight, R restart (session only).
           Arrows forward/back/left/right, W/S climb/descend, A/D yaw.
           Space acknowledge, F spot a target, 1/2/3 report the altitude band.
 Gamepad (mode 2): left stick climb and yaw, right stick forward and sideways;
-          Options take off, Create land, triangle switch view,
+          Options take off, Create land, triangle switch view, square restart (session only),
           cross acknowledge, circle spot, D-pad down/right/up altitude band 1/2/3.
 """
 import math
+import random
 import threading
 import time
 
+import numpy as np
 import pygame
 from pygame._sdl2 import controller
 from gz.msgs10.image_pb2 import Image as GzImage
@@ -112,6 +114,10 @@ class Console:
         self._video, self._video_key = None, None
         self.session = session                  # session mode: no scores, the window closes after landing
         self._escape_at = 0.0
+        self._restart_at = 0.0
+        self.restart = False                    # the pilot asked to restart the flight (session only)
+        self.noise = None                       # (start, end) of a video interference (D9)
+        self._noise_tiles, self._noise_size = [], None
 
     def warn(self, text):
         self.warning = (text, time.time())
@@ -119,6 +125,24 @@ class Console:
     def toggle_view(self):
         self.view = 'chase' if self.view == 'fpv' else 'fpv'
         self.flight.recorder.event('view', view=self.view)
+
+    def interference(self, duration):
+        now = time.time()
+        self.noise = (now, now + duration)
+
+    def ask_restart(self):
+        """Restart needs a second press within 2 s; the session window then starts the flight again."""
+        if not self.session:
+            self.toast = ('RESTART WORKS IN A SESSION', time.time())
+            return
+        now = time.time()
+        if now - self._restart_at > 2:
+            self._restart_at = now
+            self.toast = ('PRESS R / SQUARE AGAIN TO RESTART THE FLIGHT', now)
+            return
+        self.restart = True
+        self.flight.recorder.event('restart_requested')
+        self.done = True
 
     def action(self, name):
         self.distractions.respond(time.time(), name)
@@ -153,11 +177,39 @@ class Console:
             self._text('waiting for camera ...', (w // 2, h // 2), anchor='center')
             return
         self.screen.blit(self._video, self._video.get_rect(center=(w // 2, h // 2)))
+        if self.noise and self.noise[0] <= time.time() < self.noise[1]:
+            self._draw_interference(w, h)
         if self.view == 'fpv':
             cx, cy = w // 2, h // 2
             pygame.draw.line(self.screen, FG, (cx - 18, cy), (cx - 6, cy), 2)
             pygame.draw.line(self.screen, FG, (cx + 6, cy), (cx + 18, cy), 2)
             pygame.draw.line(self.screen, FG, (cx, cy - 18), (cx, cy - 6), 2)
+
+    def _draw_interference(self, w, h):
+        """D9: blur, static and torn lines over the picture; the flight display stays readable."""
+        start, end = self.noise
+        now = time.time()
+        k = min(1.0, (now - start) / 0.2, (end - now) / 0.2)          # 0.2 s fade in and out
+        quarter = pygame.transform.scale(self.screen, (max(1, w // 4), max(1, h // 4)))   # fast shrink first
+        small = pygame.transform.smoothscale(quarter, (max(1, w // 28), max(1, h // 28)))
+        blurred = pygame.transform.smoothscale(small, (w, h))
+        blurred.set_alpha(int(255 * k))
+        self.screen.blit(blurred, (0, 0))
+        if self._noise_size != (w, h):
+            tw, th = max(1, w // 3), max(1, h // 3)
+            self._noise_tiles = []
+            for _ in range(4):
+                grey = np.random.randint(0, 256, (tw, th), dtype=np.uint8)
+                tile = pygame.surfarray.make_surface(np.repeat(grey[:, :, None], 3, axis=2))
+                self._noise_tiles.append(pygame.transform.scale(tile, (w, h)))
+            self._noise_size = (w, h)
+        tile = random.choice(self._noise_tiles)
+        tile.set_alpha(int(185 * k))
+        self.screen.blit(tile, (0, 0))
+        for _ in range(4):                                            # torn horizontal bands
+            y, bh = random.randrange(0, h), random.randrange(3, 24)
+            band = self.screen.subsurface((0, min(y, h - bh), w, bh)).copy()
+            self.screen.blit(band, (random.randrange(-60, 60), min(y, h - bh)))
 
     def _draw_hud(self):
         w, h = self.screen.get_size()
@@ -250,6 +302,8 @@ class Console:
                         self.mav.land()
                     elif e.key == pygame.K_p:
                         self.mav.position_mode()
+                    elif e.key == pygame.K_r and summary is None:
+                        self.ask_restart()
                     elif e.key in KEY_ACTIONS and summary is None:
                         self.action(KEY_ACTIONS[e.key])
                 elif e.type == pygame.MOUSEBUTTONDOWN and self.button.collidepoint(e.pos):
@@ -261,6 +315,8 @@ class Console:
                         self.mav.takeoff()
                     elif e.button == pygame.CONTROLLER_BUTTON_BACK:
                         self.mav.land()
+                    elif e.button == pygame.CONTROLLER_BUTTON_X and summary is None:
+                        self.ask_restart()
                     elif e.button in PAD_ACTIONS and summary is None:
                         self.action(PAD_ACTIONS[e.button])
 

@@ -7,7 +7,8 @@ then
     GZ_IP=127.0.0.1 experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5
 
 Flights 1 to 4 are onboarding. Results go to recordings/<participant>/<time>_f<flight>_<course>_<level>/
-(not in git).
+(not in git). In a session the session window (session/app.py) starts this script with --session
+and its own --folder.
 """
 import argparse
 import csv
@@ -31,6 +32,7 @@ from sim.director import SimDirector  # noqa: E402
 
 BATTERY_DRAIN_S = 600      # simulated full discharge time: a flight uses 15 to 25 % of the battery
 BATTERY_FLOOR_PCT = 50
+SDLOG_ARMED_ONLY = 0       # PX4 writes its own flight log (ULog) only while armed (default: from boot)
 
 
 def main():
@@ -41,12 +43,17 @@ def main():
     ap.add_argument('--flight', type=int, default=0, help='flight number; 1 to 4 are onboarding')
     ap.add_argument('--seed', type=int, default=None, help='seed of wind and distractions (default: random, logged)')
     ap.add_argument('--out', default=str(HERE.parent / 'recordings'))
+    ap.add_argument('--folder', default=None, help='exact result folder (set by the session window)')
+    ap.add_argument('--phase', default=None, help='practice or measured (from the session plan)')
+    ap.add_argument('--triplet', type=int, default=None, help='triplet number of a measured flight')
+    ap.add_argument('--session', action='store_true', help='session mode: no scores shown, closes after landing')
     args = ap.parse_args()
 
     world = course.world_name(args.course, args.level)
     seed = args.seed if args.seed is not None else int(time.time()) % 100000
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
-    folder = Path(args.out) / args.participant / f'{stamp}_f{args.flight:02d}_{args.course}_{args.level}'
+    folder = Path(args.folder) if args.folder else \
+        Path(args.out) / args.participant / f'{stamp}_f{args.flight:02d}_{args.course}_{args.level}'
     level = course.LEVELS[args.level]
 
     print(f'connecting to PX4 and Gazebo world {world} ...', flush=True)
@@ -55,11 +62,13 @@ def main():
         sys.exit('no PX4 heartbeat on udp 14540: is the simulator running?')
     mav.param_set('SIM_BAT_DRAIN', BATTERY_DRAIN_S)
     mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
+    mav.param_set_int('SDLOG_MODE', SDLOG_ARMED_ONLY)     # stored by PX4, used from its next start
     director = SimDirector(world, level, seed=seed)
     director.start()
 
     meta = {
         'participant': args.participant, 'flight': args.flight, 'onboarding': 1 <= args.flight <= 4,
+        'phase': args.phase or ('practice' if 1 <= args.flight <= 4 else 'measured'), 'triplet': args.triplet,
         'course': args.course, 'level': args.level, 'world': world, 'seed': seed,
         'gate_opening_m': level.gate_opening, 'wind_mean_ms': level.wind_mean, 'gust_peak_ms': level.gust_peak,
         'wind_direction_rad': director.wind.direction, 'drone_model': director.model, 'started': stamp,
@@ -73,7 +82,9 @@ def main():
                   warn=lambda text: console.warn(text))
     distractions = DistractionManager(args.level, args.flight, np.random.default_rng(seed + 1), ctx, recorder)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
-                      title=f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}')
+                      title=f'Pilot console - flight {args.flight}' if args.session else
+                      f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
+                      session=args.session)
 
     result = {}
 
@@ -83,6 +94,8 @@ def main():
             summary = flight.summary()
             summary.update(distractions.summary())
             summary['gate_errors'] = summary['gates_missed'] - len(summary['skipped_gates_instructed'])
+            # 'landed': ended by disarming after landing; 'stopped': window closed while airborne or before takeoff
+            summary['ended_by'] = 'landed' if flight.finished else 'stopped'
             result.update(summary)
         return result
 

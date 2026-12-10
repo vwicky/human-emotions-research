@@ -90,7 +90,8 @@ class Sticks:
 
 
 class Console:
-    def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title):
+    def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
+                 session=False):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -109,6 +110,8 @@ class Console:
         self.warning = None                     # (text, since)
         self.toast = None                       # (text, since)
         self._video, self._video_key = None, None
+        self.session = session                  # session mode: no scores, the window closes after landing
+        self._escape_at = 0.0
 
     def warn(self, text):
         self.warning = (text, time.time())
@@ -203,6 +206,12 @@ class Console:
 
     def _draw_summary(self, summary):
         w, h = self.screen.get_size()
+        if self.session:
+            # scores are shown only after the rating, so they do not colour it
+            lines = ['FLIGHT COMPLETE', 'rate the flight in the session window']
+            for i, line in enumerate(lines):
+                self._text(line, (w // 2, h // 3 + i * 56), anchor='midtop', font=self.big if i == 0 else self.font)
+            return
         lines = [
             'FLIGHT COMPLETE',
             f'gates passed {summary["gates_passed"]} of {summary["gates_total"]}',
@@ -219,7 +228,7 @@ class Console:
     def run(self, finish):
         """finish() is called once when the flight ends and returns the summary to show."""
         clock = pygame.time.Clock()
-        summary = None
+        summary, t_summary = None, None
         while not self.done:
             dt = clock.tick(SEND_HZ) / 1000
             for e in pygame.event.get():
@@ -227,7 +236,12 @@ class Console:
                     self.done = True
                 elif e.type == pygame.KEYDOWN:
                     if e.key == pygame.K_ESCAPE:
-                        self.done = True
+                        # in a session an armed flight ends only on a second Esc within 2 s
+                        if self.session and self.mav.state.armed and time.time() - self._escape_at > 2:
+                            self._escape_at = time.time()
+                            self.toast = ('PRESS ESC AGAIN TO END THE FLIGHT', time.time())
+                        else:
+                            self.done = True
                     elif e.key == pygame.K_v:
                         self.toggle_view()
                     elif e.key == pygame.K_t:
@@ -267,7 +281,9 @@ class Console:
                     'z': round(float(s.position[2]), 2), 'speed': round(speed, 2),
                     'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view})
                 if self.flight.finished:
-                    summary = finish()
+                    summary, t_summary = finish(), now
+            elif self.session and now - t_summary > 2.5:
+                self.done = True
             self.radio.update()
             self.link.update(dt)
             self._draw_video()

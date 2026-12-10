@@ -11,6 +11,10 @@
 | [pilot/distractions.py](pilot/distractions.py) | distraction schedule, types and scoring |
 | [pilot/radio.py](pilot/radio.py) | spoken radio calls, message log, link indicator |
 | [fly.py](fly.py) | runs one flight |
+| [session/app.py](session/app.py) | session window: participant plan, sleepiness, rest recording, flights, ratings |
+| [session/protocol.py](session/protocol.py) | flight plan (practice, triplets, variant rotation), rating scales, results table |
+| [session/simulator.py](session/simulator.py) | starts and stops PX4 with Gazebo for each flight, opens QGroundControl |
+| [protocol](protocol/README.md) | flight protocol |
 | [distractions](distractions/README.md) | catalogue of distractions |
 
 ## Setup
@@ -19,12 +23,18 @@
 2. `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
 3. Environment with the Gazebo Python bindings of the PX4 setup:
    `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`
-   and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy`.
+   and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy pyside6-essentials`.
 
-## One flight
+## A session
+
+`experiment/.venv/bin/python experiment/session/app.py`
+
+The window creates or opens the participant's plan and leads through the session (see [protocol](protocol/README.md)). It starts the simulator for every flight by itself and opens QGroundControl; nothing else needs to be started.
+
+## One flight without a session
 
 1. Start the simulator on the chosen world without the Gazebo window: `HEADLESS=1 ~/tools/px4-sim.sh gz_x500_mono_cam course_a_medium`. The Gazebo window slows the simulation to about a tenth of real time on this Mac; the pilot console shows both views.
 2. Open QGroundControl (PX4 arms only with a ground station connected).
 3. `GZ_IP=127.0.0.1 experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5`.
 
-The flight is saved to `recordings/<participant>/<time>_f<flight>_<course>_<level>/`: `flight.json` (settings, wind seed), `telemetry.csv` (about 50 rows/s: position, attitude, rates, sticks, wind, next gate, distance from the route, view), `events.jsonl` (arming, gates, impacts, view changes, PX4 messages, radio calls, distractions), `distractions.csv` and `summary.json` (error measures and distraction results).
+The flight is saved to `recordings/<participant>/<time>_f<flight>_<course>_<level>/`: `flight.json` (settings, wind seed), `telemetry.csv` (about 50 rows/s: position, attitude, rates, sticks, wind, next gate, distance from the route, view), `events.jsonl` (arming, gates, impacts, view changes, PX4 messages, radio calls, distractions), `distractions.csv` and `summary.json` (error measures and distraction results). Telemetry covers the armed time only.

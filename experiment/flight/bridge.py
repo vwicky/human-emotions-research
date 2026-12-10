@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass, field
 import json
 import math
 from pathlib import Path
+import struct
 import time
 
 import numpy as np
@@ -86,6 +87,13 @@ class MavLink:
         c = self.conn
         c.mav.param_set_send(c.target_system, c.target_component, name.encode(), float(value),
                              mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+
+    def param_set_int(self, name, value):
+        """Set an integer parameter of PX4 (the value is sent bytewise in the float field)."""
+        c = self.conn
+        raw = struct.unpack('<f', struct.pack('<i', int(value)))[0]
+        c.mav.param_set_send(c.target_system, c.target_component, name.encode(), raw,
+                             mavutil.mavlink.MAV_PARAM_TYPE_INT32)
 
     def takeoff(self):
         self.conn.set_mode('TAKEOFF')
@@ -255,6 +263,8 @@ class Flight:
             t, text = s.messages.pop(0)
             self.recorder.event('px4_message', text=text, px4_time=t)
 
+        if not s.armed:
+            return                  # telemetry covers the flight only, not the wait on the pad
         self.recorder.row(
             host_time=f'{now:.4f}', boot_ms=s.boot_ms, mode=s.mode, armed=int(s.armed),
             x=f'{s.position[0]:.3f}', y=f'{s.position[1]:.3f}', z=f'{s.position[2]:.3f}',

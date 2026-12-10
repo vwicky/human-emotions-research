@@ -1,0 +1,53 @@
+# Flight protocol
+
+Decided 10 Dec 2026 together with the author. Implemented in [../session/protocol.py](../session/protocol.py) (plan, scales, results table) and [../session/app.py](../session/app.py) (session window).
+
+## Design
+
+The randomised unit is the flight. Measured flights come in triplets: easy, medium and hard once each, in random order inside the triplet (a randomised block design). This balances learning, fatigue and time of day across the levels by construction, and it allows a per-person randomisation test over the 6^k possible orders (k triplets), for example Page's L for the ordered hypothesis easy < medium < hard (see notes/07 and its survey, section 3).
+
+The four course variants (a to d, the same route length) rotate with the levels: triplet t flies level i on variant (t + i) mod 4, after a random relabelling of the variants and a random order of the triplets. Over four triplets every level is flown on every variant exactly once, so a variant cannot stand in for a level.
+
+| Plan | Practice flights | Measured flights | Sessions |
+|---|---|---|---|
+| Main operator (the author) | 4 (flights 1 to 4) | 4 triplets, 12 flights | 2, on different days: practice + triplets 1 and 2, then triplets 3 and 4 |
+| Guest pilot (friends) | 4 | 2 triplets, 6 flights | 1 |
+
+Practice flights run on easy, easy, medium and hard and introduce the distractions step by step (see [../distractions/README.md](../distractions/README.md)). They are logged and excluded from the analysis, so learning is not mistaken for load.
+
+The flight order is drawn once when the participant's plan is created and stored in `plan.json` with its seed, so it can be shown and checked later.
+
+## One session
+
+1. Sleepiness, Karolinska Sleepiness Scale (KSS, 1 to 9).
+2. Rest recording: 2 minutes sitting still in front of a fixation cross. It gives a personal baseline for the webcam signals (pulse, face). The experimenter can cut it short with Esc; that is logged.
+3. Flights. Before each flight the window shows the task and the keys, but not the level. The pilot window opens, the pilot takes off, flies gates 1 to 8 in order and the slalom, and lands on the pad; the window closes by itself after landing.
+4. After each flight, before any score is shown: a stress rating (0 to 100) and the six raw NASA-TLX scales (0 to 100 in steps of 5). The scales start without a handle, so no middle value is suggested. Then the flight's scores are shown.
+5. KSS again at the end.
+
+Timing: a flight takes about 1.5 to 2.5 minutes, the rating about 40 s. Each flight gets a fresh simulator on its own world (started in about 25 s); the next world starts while the pilot rates, so a flight cycle takes about 3 to 4 minutes. Session 1 of the main plan takes about 45 minutes, session 2 about 25, the guest session about 45.
+
+## Rules
+
+- A flight that ends early for a technical reason (simulator, window, a wrong key) is repeated with the same settings; the attempt is kept with the suffix `_void` and the reason. A flight that ends early in the air because of the pilot is kept as flown.
+- Esc ends a flight only when pressed twice within 2 seconds.
+- QGroundControl must be open (PX4 arms only with a ground station); the session window opens it.
+- PX4 writes its own flight log (ULog) only while armed (parameter SDLOG_MODE 0, set by fly.py).
+
+## Files
+
+`recordings/<participant>/` (local, not in git):
+
+| File | Content |
+|---|---|
+| `plan.json` | plan, seed, consent confirmation |
+| `session_<n>.jsonl` | session events on the host clock: start, KSS, rest start and end, flight start and end, ratings, void attempts |
+| `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl`, `distractions.csv`, `summary.json`, `ratings.json`, `fly.log` |
+| `logs/sim_f<NN>.log` | PX4 and Gazebo output for the flight |
+| `flights.csv` | one row per flown flight: plan, error measures, distraction results, stress, TLX, KSS of the session; the input of the analysis |
+
+## Scales
+
+- Stress: "How stressed did you feel during this flight?", not at all to extremely.
+- NASA-TLX, raw (unweighted mean of six subscales; Hart and Staveland 1988, Hart 2006): mental demand, physical demand, temporal demand, performance (perfect to failure), effort, frustration; item wording of the NASA paper form.
+- KSS (Akerstedt and Gillberg 1990), version with all nine steps labelled.

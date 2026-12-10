@@ -13,6 +13,7 @@
 | [fly.py](fly.py) | runs one flight |
 | [session/app.py](session/app.py) | session window: participant plan, sleepiness, rest recording, flights, ratings |
 | [session/protocol.py](session/protocol.py) | flight plan (practice, triplets, variant rotation), rating scales, results table |
+| [session/webcam.py](session/webcam.py) | camera list by name, lossless session video with a time for every frame, face check |
 | [session/simulator.py](session/simulator.py) | starts and stops PX4 with Gazebo for each flight, opens QGroundControl |
 | [protocol](protocol/README.md) | flight protocol |
 | [distractions](distractions/README.md) | catalogue of distractions |
@@ -23,7 +24,8 @@
 2. `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
 3. Environment with the Gazebo Python bindings of the PX4 setup:
    `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`
-   and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy pyside6-essentials`.
+   and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy pyside6-essentials "opencv-python<5" pyobjc-framework-AVFoundation`.
+4. Camera access for the app that starts the window (System Settings, Privacy & Security, Camera).
 
 ## A session
 

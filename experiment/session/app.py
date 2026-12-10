@@ -15,8 +15,9 @@ import subprocess
 import sys
 import time
 
+import cv2
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPushButton, QRadioButton,
@@ -28,6 +29,7 @@ sys.path.insert(0, str(EXPERIMENT))
 
 from session import protocol  # noqa: E402
 from session.simulator import Simulator, open_qgc, qgc_running  # noqa: E402
+from session.webcam import HEIGHT, WIDTH, Webcam, cameras, check_frame, default_camera  # noqa: E402
 from sim import course  # noqa: E402
 
 RECORDINGS = EXPERIMENT.parent / 'recordings'
@@ -211,13 +213,17 @@ class SessionWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
         self.pages = {}
-        for name in ('home', 'kss', 'rest', 'flight', 'rating', 'result', 'done'):
+        self.cam = None
+        self.check = None
+        for name in ('home', 'camera', 'kss', 'rest', 'flight', 'rating', 'result', 'done'):
             builder = getattr(self, f'_build_{name}')
             self.pages[name] = builder()
             self.stack.addWidget(self.pages[name])
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(POLL_MS)
+        self.preview_timer = QTimer(self)
+        self.preview_timer.timeout.connect(self._preview)
         self._refresh_home()
 
     def show_page(self, name):
@@ -342,7 +348,108 @@ class SessionWindow(QMainWindow):
         p.log(self.session, 'session_start', participant=p.id)
         open_qgc()
         self.current = p.next_flight(self.session)
-        self._start_sim(self.current)            # warms up during the rating and the rest
+        self._start_sim(self.current)            # warms up during the camera check, KSS and rest
+        self._show_camera()
+
+    # ------------------------------------------------------------ camera check
+    def _build_camera(self):
+        w, lay = page()
+        lay.addWidget(label('Camera check', 'title'))
+        lay.addWidget(label('The whole session is recorded as silent, lossless video on this computer. '
+                            'Sit as you will sit when flying.', 'subtitle', wrap=True))
+        row = QHBoxLayout()
+        self.preview = QLabel()
+        self.preview.setFixedSize(WIDTH, HEIGHT)
+        self.preview.setStyleSheet('background: #0b0d10; border-radius: 10px;')
+        self.preview.setAlignment(Qt.AlignCenter)
+        row.addWidget(self.preview)
+        side = QVBoxLayout()
+        side.addWidget(label('Camera'))
+        self.cam_pick = QComboBox()
+        self.cam_pick.currentIndexChanged.connect(self._open_camera)
+        side.addWidget(self.cam_pick)
+        self.check_text = label('', wrap=True)
+        self.check_text.setMinimumWidth(220)
+        side.addWidget(self.check_text)
+        side.addStretch(1)
+        row.addLayout(side, 1)
+        lay.addLayout(row)
+        lay.addWidget(label('Good: the face is in the middle, about a third of the picture wide, evenly lit '
+                            'from the front, no window or lamp behind. Keep the light the same for the whole '
+                            'session.', 'dim', wrap=True))
+        lay.addStretch(1)
+        buttons = QHBoxLayout()
+        skip = button('Continue without video')
+        skip.clicked.connect(lambda: self._camera_done(False))
+        buttons.addWidget(skip)
+        buttons.addStretch(1)
+        self.cam_next = button('Continue', primary=True)
+        self.cam_next.clicked.connect(lambda: self._camera_done(True))
+        buttons.addWidget(self.cam_next)
+        lay.addLayout(buttons)
+        return w
+
+    def _show_camera(self):
+        self.show_page('camera')
+        cams = cameras()
+        self.cam_pick.blockSignals(True)
+        self.cam_pick.clear()
+        for index, name in cams:
+            self.cam_pick.addItem(name, index)
+        self.cam_pick.setCurrentIndex(max(0, self.cam_pick.findData(default_camera(cams))))
+        self.cam_pick.blockSignals(False)
+        self._open_camera()
+        self.preview_timer.start(66)
+
+    def _open_camera(self):
+        if self.cam is not None:
+            self.cam.close()
+        self.cam = Webcam(self.cam_pick.currentData())
+        self.check, self._check_at = None, 0.0
+        if not self.cam.open():
+            self.cam = None
+            self.preview.setText('No picture from this camera.\nAllow camera access for the app that started\n'
+                                 'this window (System Settings, Privacy & Security, Camera).')
+        self.cam_next.setEnabled(self.cam is not None)
+
+    def _preview(self):
+        if self.cam is None:
+            self.check_text.setText('')
+            return
+        item = self.cam.frame()
+        if item is None:
+            return
+        frame = item[0].copy()
+        if time.time() - self._check_at > 0.3:
+            self.check, self._check_at = check_frame(frame), time.time()
+        c = self.check
+        if c:
+            x, y, w, h = c['box']
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (30, 150, 255), 2)
+        image = QImage(frame.data, WIDTH, HEIGHT, 3 * WIDTH, QImage.Format_BGR888)
+        self.preview.setPixmap(QPixmap.fromImage(image))
+        lines = [f'{self.cam.rate:.0f} frames/s']
+        if c is None:
+            lines.append('<span style="color:#ff6b5e">No face found</span>')
+        else:
+            size = 'good' if 120 <= c['width'] <= 330 else ('too small, move closer' if c['width'] < 120
+                                                             else 'too large, move back')
+            light = 'good' if 70 <= c['brightness'] <= 190 else ('too dark' if c['brightness'] < 70
+                                                                 else 'too bright')
+            lines += [f'Face width {c["width"]} px: {size}', f'Face brightness {c["brightness"]:.0f}: {light}']
+        self.check_text.setText('<br>'.join(lines))
+
+    def _camera_done(self, with_video):
+        self.preview_timer.stop()
+        info = {'with_video': with_video}
+        if with_video and self.cam is not None:
+            info.update(camera=self.cam_pick.currentText(), camera_index=self.cam.index, rate=round(self.cam.rate, 1),
+                        face_width=self.check['width'] if self.check else None,
+                        face_brightness=round(self.check['brightness'], 1) if self.check else None)
+        elif self.cam is not None:
+            self.cam.close()
+            self.cam = None
+        self.participant.log(self.session, 'camera_check', **info)
         self._ask_kss('start')
 
     def _ask_kss(self, when):
@@ -379,6 +486,7 @@ class SessionWindow(QMainWindow):
         if self.kss_when == 'start':
             self._start_rest()
         else:
+            self._stop_video()
             self.participant.log(self.session, 'session_end')
             self.participant.write_table()
             self.show_page('done')
@@ -390,9 +498,28 @@ class SessionWindow(QMainWindow):
     def _start_rest(self):
         self.rest_end = time.time() + protocol.REST_S
         self.rest_view.remaining = protocol.REST_S
+        self._start_video()
         self.participant.log(self.session, 'rest_start', duration_s=protocol.REST_S)
         self.show_page('rest')
         self.showFullScreen()
+
+    def _start_video(self):
+        if self.cam is None or self.cam.recording:
+            return
+        stamp = time.strftime('%Y%m%d-%H%M%S')
+        base = self.participant.dir / f'session_{self.session}_{stamp}'
+        self.cam.start_recording(base.with_suffix('.mkv'), base.parent / f'{base.name}_frames.csv')
+        self.participant.log(self.session, 'video_start', file=base.name + '.mkv')
+
+    def _stop_video(self):
+        if self.cam is None:
+            return
+        stats = self.cam.stop_recording()
+        if stats:
+            stats['file'] = Path(stats['file']).name
+            self.participant.log(self.session, 'video_end', **stats)
+        self.cam.close()
+        self.cam = None
 
     def _rest_done(self):
         self.rest_end = None
@@ -456,9 +583,11 @@ class SessionWindow(QMainWindow):
         status = self.sim.status()
         text = {
             'off': 'The simulator is off.',
-            'starting': f'Starting the simulator ({time.time() - self.sim.started:.0f} s, usually about 25 s) ...',
+            'starting': f'Starting the simulator ({time.time() - (self.sim.started or time.time()):.0f} s, '
+                        'usually about 25 s) ...',
             'no_gcs': 'PX4 waits for QGroundControl. Open QGroundControl (it connects by itself).',
-            'ready': 'Ready.',
+            'ready': 'Ready.' + (f'   Camera recording, {self.cam.rate:.0f} frames/s.'
+                                 if self.cam is not None and self.cam.recording else ''),
             'failed': f'The simulator stopped. See {self.sim.log_path.name} and press Restart simulator.',
         }[status]
         if status == 'no_gcs' and not qgc_running():
@@ -675,7 +804,13 @@ class SessionWindow(QMainWindow):
                     != QMessageBox.Yes:
                 event.ignore()
                 return
-            self.fly.terminate()
+            if self.fly is not None:            # the flight may have ended while the question was open
+                self.fly.terminate()
+        self.preview_timer.stop()
+        if self.participant is not None and self.session is not None:
+            self._stop_video()
+        elif self.cam is not None:
+            self.cam.close()
         self.sim.stop()
         event.accept()
 

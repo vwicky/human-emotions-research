@@ -19,6 +19,7 @@ The flight order is drawn once when the participant's plan is created and stored
 
 ## One session
 
+0. Camera check: live picture of the built-in camera with the face found, its size and brightness. The camera is chosen by name; the computer's own camera is used, not a phone (an iPhone nearby appears as a Continuity Camera and may even come first in OpenCV's numbering).
 1. Sleepiness, Karolinska Sleepiness Scale (KSS, 1 to 9).
 2. Rest recording: 2 minutes sitting still in front of a fixation cross. It gives a personal baseline for the webcam signals (pulse, face). The experimenter can cut it short with Esc; that is logged.
 3. Flights. Before each flight the window shows the task and the keys, but not the level. The pilot window opens, the pilot takes off, flies gates 1 to 8 in order and the slalom, and lands on the pad; the window closes by itself after landing.
@@ -26,6 +27,12 @@ The flight order is drawn once when the participant's plan is created and stored
 5. KSS again at the end.
 
 Timing: a flight takes about 1.5 to 2.5 minutes, the rating about 40 s. Each flight gets a fresh simulator on its own world (started in about 25 s); the next world starts while the pilot rates, so a flight cycle takes about 3 to 4 minutes. Session 1 of the main plan takes about 45 minutes, session 2 about 25, the guest session about 45.
+
+## Video
+
+The whole session is recorded from the start of the rest to the last KSS as silent, lossless video: FFV1 in Matroska, 640x480, 30 frames/s, the format of the UBFC-rPPG data the pulse methods are compared on. Lossless, because codec compression is one of the main threats to the pulse from the face (notes/surveys/pulse-accuracy.md). Every frame is stamped with the host clock on arrival and listed in `<video>_frames.csv` (frame, capture number, host time); the frame rate written in the file header is nominal, the real times are in the list. The flights, the rest and the ratings are cut from the video with the times in `session_<n>.jsonl`. No signal is computed during the session; all are extracted afterwards, so the methods can be compared and re-run and the simulator keeps its speed.
+
+Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s with the simulator flying, no frame lost, about 0.4 GB per minute (about 18 GB for a 45-minute session), a fifth of one CPU core for the encoder.
 
 ## Rules
 
@@ -41,7 +48,8 @@ Timing: a flight takes about 1.5 to 2.5 minutes, the rating about 40 s. Each fli
 | File | Content |
 |---|---|
 | `plan.json` | plan, seed, consent confirmation |
-| `session_<n>.jsonl` | session events on the host clock: start, KSS, rest start and end, flight start and end, ratings, void attempts |
+| `session_<n>.jsonl` | session events on the host clock: start, camera check, KSS, video start and end, rest start and end, flight start and end, ratings, void attempts |
+| `session_<n>_<time>.mkv`, `..._frames.csv` | session video and the time of every frame |
 | `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl`, `distractions.csv`, `summary.json`, `ratings.json`, `fly.log` |
 | `logs/sim_f<NN>.log` | PX4 and Gazebo output for the flight |
 | `flights.csv` | one row per flown flight: plan, error measures, distraction results, stress, TLX, KSS of the session; the input of the analysis |

@@ -81,6 +81,12 @@ class MavLink:
         c.mav.manual_control_send(c.target_system, int(pitch * 1000), int(roll * 1000),
                                   int(500 + climb * 500), int(yaw * 1000), 0)
 
+    def param_set(self, name, value):
+        """Set a float parameter of PX4 (used for the simulated battery)."""
+        c = self.conn
+        c.mav.param_set_send(c.target_system, c.target_component, name.encode(), float(value),
+                             mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+
     def takeoff(self):
         self.conn.set_mode('TAKEOFF')
         self.conn.arducopter_arm()
@@ -192,8 +198,8 @@ class FlightRecorder:
     def row(self, **values):
         self.telemetry.writerow(values)
 
-    def event(self, kind, **data):
-        record = {'host_time': time.time(), 'event': kind, **data}
+    def event(self, name, /, **data):
+        record = {'host_time': time.time(), 'event': name, **data}
         self._events.write(json.dumps(record) + '\n')
         self._events.flush()
         return record

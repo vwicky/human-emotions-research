@@ -22,7 +22,8 @@ from gz.transport13 import Node
 
 AIR_DENSITY = 1.225   # kg/m^3
 DRAG_AREA = 0.15      # drag coefficient x frontal area of the X500 frame, m^2 (assumed)
-UPDATE_HZ = 50
+UPDATE_HZ = 30
+WRENCH_RESET_S = 1.0
 CHASE_TOPIC = '/pilot/chase/image'
 
 
@@ -73,7 +74,7 @@ def _quaternion(yaw, pitch):
 CHASE_SDF = f"""<?xml version="1.0"?><sdf version="1.9"><model name="chase_cam"><static>true</static>
 <link name="link"><sensor name="camera" type="camera"><always_on>1</always_on><update_rate>30</update_rate>
 <topic>{CHASE_TOPIC}</topic><camera><horizontal_fov>1.4</horizontal_fov>
-<image><width>960</width><height>720</height></image><clip><near>0.1</near><far>1500</far></clip>
+<image><width>640</width><height>480</height></image><clip><near>0.1</near><far>1500</far></clip>
 </camera></sensor></link></model></sdf>"""
 
 TARGET_SDF = """<?xml version="1.0"?><sdf version="1.9"><model name="{name}"><static>true</static>
@@ -148,6 +149,8 @@ class SimDirector:
         self._running = False
         self.node.subscribe(Pose_V, f'/world/{world}/dynamic_pose/info', self._on_pose)
         self.wrench_pub = self.node.advertise(f'/world/{world}/wrench/persistent', EntityWrench)
+        self.clear_pub = self.node.advertise(f'/world/{world}/wrench/clear', Entity)
+        self._last_reset = 0.0
 
     # -- Gazebo input
     def _on_pose(self, msg):
@@ -175,15 +178,32 @@ class SimDirector:
         return self.model is not None
 
     # -- wind
+    def _publish_force(self, force):
+        msg = EntityWrench()
+        msg.entity.name, msg.entity.type = self.model, Entity.MODEL
+        msg.wrench.force.x, msg.wrench.force.y = float(force[0]), float(force[1])
+        self.wrench_pub.publish(msg)
+
     def _apply_force(self, force):
-        """Persistent wrenches add up in Gazebo, so only the change is sent."""
+        """Persistent wrenches add up in Gazebo, so only the change is sent.
+
+        Every change stays in Gazebo's list of persistent wrenches and is summed on each physics
+        step; a long list slows the whole simulation (real-time factor 0.17 after a few minutes).
+        Once a second the list is cleared and the current force set as one entry.
+        """
+        now = time.time()
+        if now - self._last_reset > WRENCH_RESET_S:
+            entity = Entity()
+            entity.name, entity.type = self.model, Entity.MODEL
+            self.clear_pub.publish(entity)
+            time.sleep(0.03)            # a few physics steps, so the clear is applied before the new force
+            self._publish_force(force)
+            self.applied, self._last_reset = force, now
+            return
         delta = force - self.applied
         if not np.any(np.abs(delta) > 1e-4):
             return
-        msg = EntityWrench()
-        msg.entity.name, msg.entity.type = self.model, Entity.MODEL
-        msg.wrench.force.x, msg.wrench.force.y = float(delta[0]), float(delta[1])
-        self.wrench_pub.publish(msg)
+        self._publish_force(delta)
         self.applied = force
 
     def _update_wind(self, t, dt):
@@ -265,8 +285,13 @@ class SimDirector:
     def stop(self):
         self._running = False
         time.sleep(2 / UPDATE_HZ)
-        self._apply_force(np.zeros(2))
+        entity = Entity()
+        entity.name, entity.type = self.model, Entity.MODEL
+        self.clear_pub.publish(entity)          # no wind force and no wrench entries left behind
+        self.applied = np.zeros(2)
         for name in list(self.targets):
             self.remove_target(name)
+        if self.chase:
+            self._remove('chase_cam')
         self.jobs.put(('stop',))
         self.worker.join(timeout=5)

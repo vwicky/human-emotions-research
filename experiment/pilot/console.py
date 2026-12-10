@@ -1,12 +1,14 @@
-"""Pilot console: camera view with a flight display, view switch and stick input.
+"""Pilot console: camera view with a flight display, radio panel, link indicator and stick input.
 
 The view is the drone's own camera (first person) or a chase camera behind it (third person).
 Switch with V, the button in the top right corner, or the triangle button of the gamepad.
 
 Keyboard: T take off, L land, P Position mode, Esc end the flight.
           Arrows forward/back/left/right, W/S climb/descend, A/D yaw.
+          Space acknowledge, F spot a target, 1/2/3 report the altitude band.
 Gamepad (mode 2): left stick climb and yaw, right stick forward and sideways;
-          Options take off, Create land, triangle switch view.
+          Options take off, Create land, triangle switch view,
+          cross acknowledge, circle spot, D-pad down/right/up altitude band 1/2/3.
 """
 import math
 import threading
@@ -23,8 +25,18 @@ SEND_HZ = 50
 RAMP = 2.5              # keyboard stick ramp, units per second
 DEADZONE = 0.06
 FG = (235, 238, 242)
+DIM = (150, 156, 165)
 ACCENT = (255, 150, 30)
 GOOD, BAD = (90, 210, 120), (240, 80, 70)
+
+KEY_ACTIONS = {pygame.K_SPACE: 'ack', pygame.K_f: 'spot',
+               pygame.K_1: 'band1', pygame.K_2: 'band2', pygame.K_3: 'band3'}
+PAD_ACTIONS = {pygame.CONTROLLER_BUTTON_A: 'ack', pygame.CONTROLLER_BUTTON_B: 'spot',
+               pygame.CONTROLLER_BUTTON_DPAD_DOWN: 'band1', pygame.CONTROLLER_BUTTON_DPAD_RIGHT: 'band2',
+               pygame.CONTROLLER_BUTTON_DPAD_UP: 'band3'}
+ACTION_TEXT = {'ack': 'ACKNOWLEDGED', 'spot': 'TARGET MARKED',
+               'band1': 'ALTITUDE BAND 1 REPORTED', 'band2': 'ALTITUDE BAND 2 REPORTED',
+               'band3': 'ALTITUDE BAND 3 REPORTED'}
 
 
 class CameraFeed:
@@ -44,7 +56,7 @@ class CameraFeed:
         with self._lock:
             if self.frame is None:
                 return None
-            return pygame.image.frombuffer(self.frame, self.size, 'RGB').copy()
+            return pygame.image.frombuffer(self.frame, self.size, 'RGB')   # frame bytes are immutable
 
 
 class Sticks:
@@ -78,47 +90,66 @@ class Sticks:
 
 
 class Console:
-    def __init__(self, world, drone_model, mav, director, flight, title):
+    def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title):
         pygame.init()
-        self.screen = pygame.display.set_mode((1200, 900), pygame.RESIZABLE)
+        self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
         self.font = pygame.font.SysFont('menlo', 20)
+        self.small = pygame.font.SysFont('menlo', 16)
         self.big = pygame.font.SysFont('menlo', 34, bold=True)
         self.node = Node()
         fpv = f'/world/{world}/model/{drone_model}/link/camera_link/sensor/camera/image'
         self.feeds = {'fpv': CameraFeed(self.node, fpv), 'chase': CameraFeed(self.node, CHASE_TOPIC)}
         self.view = 'fpv'
         self.mav, self.director, self.flight = mav, director, flight
+        self.radio, self.link, self.distractions = radio, link, distractions
         self.sticks = Sticks()
         self.button = pygame.Rect(0, 0, 0, 0)
         self.done = False
+        self.warning = None                     # (text, since)
+        self.toast = None                       # (text, since)
+        self._video, self._video_key = None, None
+
+    def warn(self, text):
+        self.warning = (text, time.time())
 
     def toggle_view(self):
         self.view = 'chase' if self.view == 'fpv' else 'fpv'
         self.flight.recorder.event('view', view=self.view)
 
+    def action(self, name):
+        self.distractions.respond(time.time(), name)
+        self.toast = (ACTION_TEXT[name], time.time())
+
     # -- drawing
-    def _text(self, text, pos, colour=FG, font=None, anchor='topleft', panel=True):
+    def _text(self, text, pos, colour=FG, font=None, anchor='topleft', panel=True, alpha=150):
         img = (font or self.font).render(text, True, colour)
         rect = img.get_rect(**{anchor: pos})
         if panel:
             bg = pygame.Surface((rect.width + 16, rect.height + 8), pygame.SRCALPHA)
-            bg.fill((10, 12, 16, 150))
+            bg.fill((10, 12, 16, alpha))
             self.screen.blit(bg, (rect.x - 8, rect.y - 4))
         self.screen.blit(img, rect)
         return rect
 
     def _draw_video(self):
         w, h = self.screen.get_size()
-        frame = self.feeds[self.view].surface()
+        feed = self.feeds[self.view]
+        key = (self.view, feed.count, w, h)
+        if key != self._video_key:           # scale only when a new frame or a new window size arrives
+            frame = feed.surface()
+            if frame is not None:
+                fw, fh = frame.get_size()
+                scale = max(w / fw, h / fh)      # fill the window; the edges are cropped
+                self._video = pygame.transform.scale(frame, (int(fw * scale), int(fh * scale)))
+            else:
+                self._video = None
+            self._video_key = key
         self.screen.fill((14, 16, 20))
-        if frame is None:
+        if self._video is None:
             self._text('waiting for camera ...', (w // 2, h // 2), anchor='center')
             return
-        fw, fh = frame.get_size()
-        scale = min(w / fw, h / fh)
-        img = pygame.transform.smoothscale(frame, (int(fw * scale), int(fh * scale)))
-        self.screen.blit(img, img.get_rect(center=(w // 2, h // 2)))
+        self.screen.blit(self._video, self._video.get_rect(center=(w // 2, h // 2)))
         if self.view == 'fpv':
             cx, cy = w // 2, h // 2
             pygame.draw.line(self.screen, FG, (cx - 18, cy), (cx - 6, cy), 2)
@@ -127,23 +158,48 @@ class Console:
 
     def _draw_hud(self):
         w, h = self.screen.get_size()
-        s, f = self.mav.state, self.flight
+        s, f, now = self.mav.state, self.flight, time.time()
         self._text(f'{s.mode}   {"ARMED" if s.armed else "DISARMED"}', (16, 14), ACCENT if s.armed else FG)
-        t = time.time() - f.t_armed if f.t_armed and not f.finished else 0
+        t = now - f.t_armed if f.t_armed and not f.finished else 0
         self._text(f'{int(t // 60):02d}:{int(t % 60):02d}', (w // 2, 14), anchor='midtop', font=self.big)
         label = 'VIEW  FPV' if self.view == 'fpv' else 'VIEW  3RD PERSON'
         self.button = self._text(label + '   [V]', (w - 16, 14), anchor='topright')
+
+        q = self.link.quality
+        blink = self.link.alarmed and int(now * 3) % 2 == 0
+        self._text(f'LINK {q:3.0f}%' + ('  LOW' if self.link.alarmed else ''), (w - 16, 54), anchor='topright',
+                   colour=BAD if self.link.alarmed else GOOD, alpha=230 if blink else 150)
+        if s.battery >= 0:
+            self._text(f'BAT {s.battery:3d}%', (w - 16, 90), anchor='topright', colour=BAD if s.battery <= 15 else FG)
+
+        if s.battery is not None and 0 <= s.battery <= 15:
+            self._text('LOW BATTERY', (w // 2, 66), anchor='midtop', font=self.big, colour=(255, 255, 255), alpha=200)
+
         speed = math.hypot(s.velocity[0], s.velocity[1])
         self._text(f'ALT {s.position[2]:5.1f} m   SPD {speed:4.1f} m/s', (16, h - 16), anchor='bottomleft')
+        self._text('SPACE ack   F spot   1/2/3 altitude band   V view', (16, h - 52), anchor='bottomleft',
+                   font=self.small, colour=DIM)
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
         nxt = f.tracker.next_gate
         self._text(f'GATE {nxt if nxt else "LAND"}', (w // 2, h - 52), anchor='midbottom', font=self.big)
         self._text(f'passed {passed}   missed {missed}', (w // 2, h - 16), anchor='midbottom',
                    colour=BAD if missed else GOOD)
-        if s.battery >= 0:
-            self._text(f'BAT {s.battery:3d}%', (w - 16, h - 16), anchor='bottomright',
-                       colour=BAD if s.battery < 25 else FG)
+        if self.toast and now - self.toast[1] < 2.0:
+            self._text(self.toast[0], (w // 2, h // 2 + 60), anchor='midtop', colour=ACCENT)
+        self._draw_radio(w, h, now)
+
+    def _draw_radio(self, w, h, now):
+        """Message log of the radio, bottom right; the newest call is highlighted for a few seconds."""
+        x, y = w - 16, h - 16
+        for t, sender, text in reversed(self.radio.log):
+            fresh = now - t < 8 and sender != 'YOU'
+            colour = ACCENT if fresh else (FG if now - t < 30 else DIM)
+            stamp = time.strftime('%H:%M:%S', time.localtime(t))
+            rect = self._text(f'{stamp} {sender}: {text}', (x, y), anchor='bottomright', font=self.small,
+                              colour=colour, alpha=190 if fresh else 120)
+            y = rect.top - 10
+        self._text('RADIO', (x, y), anchor='bottomright', font=self.small, colour=DIM)
 
     def _draw_summary(self, summary):
         w, h = self.screen.get_size()
@@ -153,13 +209,15 @@ class Console:
             f'time {summary["flight_time_s"]:.1f} s' if summary['flight_time_s'] else '',
             f'mean distance from route {summary["route_dev_mean_m"]:.2f} m' if summary['route_dev_mean_m'] else '',
             f'impacts {summary["impacts"]}   landed on pad {"yes" if summary["landed_on_pad"] else "no"}',
+            f'radio and alarms answered {summary["distractions_success"]} of {summary["distractions_presented"]}',
             'press Esc to close',
         ]
         for i, line in enumerate(l for l in lines if l):
-            self._text(line, (w // 2, h // 3 + i * 46), anchor='midtop', font=self.big if i == 0 else self.font)
+            self._text(line, (w // 2, h // 4 + i * 46), anchor='midtop', font=self.big if i == 0 else self.font)
 
     # -- main loop
-    def run(self):
+    def run(self, finish):
+        """finish() is called once when the flight ends and returns the summary to show."""
         clock = pygame.time.Clock()
         summary = None
         while not self.done:
@@ -178,6 +236,8 @@ class Console:
                         self.mav.land()
                     elif e.key == pygame.K_p:
                         self.mav.position_mode()
+                    elif e.key in KEY_ACTIONS and summary is None:
+                        self.action(KEY_ACTIONS[e.key])
                 elif e.type == pygame.MOUSEBUTTONDOWN and self.button.collidepoint(e.pos):
                     self.toggle_view()
                 elif e.type == pygame.CONTROLLERBUTTONDOWN:
@@ -187,21 +247,34 @@ class Console:
                         self.mav.takeoff()
                     elif e.button == pygame.CONTROLLER_BUTTON_BACK:
                         self.mav.land()
+                    elif e.button in PAD_ACTIONS and summary is None:
+                        self.action(PAD_ACTIONS[e.button])
 
+            now = time.time()
             self.mav.poll()
             sticks = self.sticks.update(dt)
             self.mav.sticks(*sticks)
             s = self.mav.state
-            if s.mode == 'LOITER' and s.armed and self.flight.t_armed and summary is None:
-                self.mav.position_mode()        # after the automatic takeoff, hand over to the pilot
             if summary is None:
+                if s.mode == 'LOITER' and s.armed and self.flight.t_armed:
+                    self.mav.position_mode()        # after the automatic takeoff, hand over to the pilot
+                if s.mode == 'POSCTL' and s.armed:
+                    self.distractions.begin(now)
                 self.flight.step(sticks, self.director.wind_state, self.view)
+                speed = math.hypot(s.velocity[0], s.velocity[1])
+                self.distractions.update(now, {
+                    'x': round(float(s.position[0]), 2), 'y': round(float(s.position[1]), 2),
+                    'z': round(float(s.position[2]), 2), 'speed': round(speed, 2),
+                    'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view})
                 if self.flight.finished:
-                    summary = self.flight.summary()
+                    summary = finish()
+            self.radio.update()
+            self.link.update(dt)
             self._draw_video()
             self._draw_hud()
             if summary:
                 self._draw_summary(summary)
             pygame.display.flip()
+        self.radio.stop()
         pygame.quit()
         return summary

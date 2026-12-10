@@ -35,21 +35,33 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 | medium | 2 to 3 | D1 to D6, D8 | 20 s |
 | hard | 4 to 5 | D1 to D6, D8 | 12 s |
 
-The first distraction comes not earlier than 15 s after takeoff. Onboarding flights include one of each type, so the operator learns the responses before the measured flights.
+The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2 and D8, flight 3 D3, D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
 
 ## 4. What is logged per event
 
-`event_id, flight_id, type, variant, onset_time, channel, prompt_text, required_response, response_time, response_value, outcome (success / wrong / late / missed), flight_state_at_onset (position, height, speed, current gate), notes`
+Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned offset, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.
 
-Times use the host clock, the same as all other signals. The log is a table in the session database and is exported as CSV with each flight.
+Times use the host clock, the same as all other signals. The flight summary adds the counts per outcome, the mean response time, the number of false responses and `gate_errors` (missed gates without the ones skipped on instruction).
 
 ## 5. How each channel is produced
 
-- PX4 events (D1, D7): parameters and failure injection through the MAVLink bridge (`SIM_BAT_DRAIN`, battery warning only, no automatic return; `failure gps off` with `SYS_FAILURE_EN`). QGroundControl shows and speaks the warning as on a real vehicle.
-- Radio calls (D2 to D5): the app shows the message in a radio panel and speaks it with the system voice.
-- Camera targets (D6): the bridge asks Gazebo to create and remove a small model near the route.
-- Status panel (D8): drawn by the app.
-- Responses: keys in the keyboard phase; gamepad buttons once the DualSense is used (for example ✕ ack, ○ spot, D-pad for altitude bands).
+- D1: at the start of a flight the bridge sets PX4's simulated battery to a slow drain (`SIM_BAT_DRAIN` 600 s, floor `SIM_BAT_MIN_PCT` 50 %). At the onset the floor drops to 10 % (above the critical 7 %, below the low 15 %) and the drain to 10 s, so the charge crosses 15 % within seconds; PX4 raises its low battery warning, QGroundControl speaks it, the console shows LOW BATTERY. `COM_LOW_BAT_ACT` stays 0 (warning only). The onset is the moment the reported charge reaches 15 %.
+- D2 to D5: calls from "Control" to "Drone one", spoken with the macOS voice Samantha after a short squelch noise and shown in the radio panel with time stamps (newest highlighted). Read-backs of the operator are shown as "YOU". On a system without `say` the calls are shown only.
+- D3: climb above 6 m or descend below 2 m (random), held 5 s; then "traffic clear, resume own navigation".
+- D4: hold position, horizontal speed below 0.5 m/s for 5 s; then "resume own navigation".
+- D5: skip the gate after the next one; not issued when fewer than two gates remain.
+- D6: the sim director places a magenta sphere 12 to 20 m ahead of the drone, up to 4 m to the side, 1 to 4 m high, removed after 6 s.
+- D8: the console's LINK indicator falls from 85 to 98 % to 20 to 32 %, turns red, blinks and beeps every 2 s until acknowledged.
+
+Responses:
+
+| Action | Keyboard | DualSense |
+|---|---|---|
+| acknowledge (D1, D8) | Space | ✕ |
+| spot a target (D6) | F | ○ |
+| altitude band 1 (below 3 m), 2 (3 to 5 m), 3 (above 5 m) (D2) | 1, 2, 3 | D-pad down, right, up |
+
+Code: [pilot/distractions.py](../pilot/distractions.py) (schedule, types, scoring) and [pilot/radio.py](../pilot/radio.py) (radio panel, voice, link indicator).
 
 ## 6. Decisions (10 Dec 2026)
 

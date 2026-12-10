@@ -1,26 +1,36 @@
-"""Run one flight on the course: pilot console, sim director and flight recorder.
+"""Run one flight on the course: pilot console, distractions, sim director and flight recorder.
 
-Start the simulator with the matching world first, for example
-    ~/tools/px4-sim.sh gz_x500_mono_cam course_a_medium
+Start the simulator with the matching world first (without the Gazebo window, which would slow
+the simulation down; the console shows the views), and open QGroundControl:
+    HEADLESS=1 ~/tools/px4-sim.sh gz_x500_mono_cam course_a_medium
 then
-    experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5
+    GZ_IP=127.0.0.1 experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5
 
-Results go to recordings/<participant>/<time>_f<flight>_<course>_<level>/ (not in git).
+Flights 1 to 4 are onboarding. Results go to recordings/<participant>/<time>_f<flight>_<course>_<level>/
+(not in git).
 """
 import argparse
+import csv
 from datetime import datetime
 import json
 from pathlib import Path
 import sys
 import time
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from flight.bridge import Flight, FlightRecorder, MavLink  # noqa: E402
 from pilot.console import Console  # noqa: E402
+from pilot.distractions import Context, DistractionManager  # noqa: E402
+from pilot.radio import LinkIndicator, Radio  # noqa: E402
 from sim import course  # noqa: E402
 from sim.director import SimDirector  # noqa: E402
+
+BATTERY_DRAIN_S = 600      # simulated full discharge time: a flight uses 15 to 25 % of the battery
+BATTERY_FLOOR_PCT = 50
 
 
 def main():
@@ -29,7 +39,7 @@ def main():
     ap.add_argument('--level', choices=list(course.LEVELS), default='medium')
     ap.add_argument('--participant', default='P00')
     ap.add_argument('--flight', type=int, default=0, help='flight number; 1 to 4 are onboarding')
-    ap.add_argument('--seed', type=int, default=None, help='wind seed (default: random, logged)')
+    ap.add_argument('--seed', type=int, default=None, help='seed of wind and distractions (default: random, logged)')
     ap.add_argument('--out', default=str(HERE.parent / 'recordings'))
     args = ap.parse_args()
 
@@ -43,24 +53,53 @@ def main():
     mav = MavLink()
     if not mav.wait_autopilot():
         sys.exit('no PX4 heartbeat on udp 14540: is the simulator running?')
+    mav.param_set('SIM_BAT_DRAIN', BATTERY_DRAIN_S)
+    mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
     director = SimDirector(world, level, seed=seed)
     director.start()
 
     meta = {
         'participant': args.participant, 'flight': args.flight, 'onboarding': 1 <= args.flight <= 4,
-        'course': args.course, 'level': args.level, 'world': world, 'wind_seed': seed,
+        'course': args.course, 'level': args.level, 'world': world, 'seed': seed,
         'gate_opening_m': level.gate_opening, 'wind_mean_ms': level.wind_mean, 'gust_peak_ms': level.gust_peak,
         'wind_direction_rad': director.wind.direction, 'drone_model': director.model, 'started': stamp,
     }
     recorder = FlightRecorder(folder, meta)
     flight = Flight(mav, args.course, args.level, recorder)
-    console = Console(world, director.model, mav, director, flight,
-                      title=f'Pilot console - course {args.course.upper()}, {args.level}')
+    radio = Radio(recorder)
+    link = LinkIndicator(radio.beep)
+    console = None
+    ctx = Context(mav=mav, tracker=flight.tracker, director=director, radio=radio, link=link,
+                  warn=lambda text: console.warn(text))
+    distractions = DistractionManager(args.level, args.flight, np.random.default_rng(seed + 1), ctx, recorder)
+    console = Console(world, director.model, mav, director, flight, radio, link, distractions,
+                      title=f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}')
+
+    result = {}
+
+    def finish():
+        if not result:
+            distractions.end(time.time())
+            summary = flight.summary()
+            summary.update(distractions.summary())
+            summary['gate_errors'] = summary['gates_missed'] - len(summary['skipped_gates_instructed'])
+            result.update(summary)
+        return result
+
     try:
-        summary = console.run()
+        console.run(finish)
     finally:
         director.stop()
-    summary = summary or flight.summary()
+        mav.param_set('SIM_BAT_DRAIN', BATTERY_DRAIN_S)
+        mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
+    summary = finish()
+    records = distractions.records()
+    if records:
+        fields = list(dict.fromkeys(k for r in records for k in r))
+        with open(folder / 'distractions.csv', 'w', newline='') as fh:
+            writer = csv.DictWriter(fh, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(records)
     recorder.close(summary)
     print(json.dumps(summary, indent=2))
     print('saved to', folder)

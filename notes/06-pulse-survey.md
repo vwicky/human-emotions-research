@@ -206,3 +206,28 @@ Decided 10 Dec 2026, items marked open still wait for the author.
 POS on the forehead alone 4.87, on the cheeks alone 4.89 bpm. In the range the survey found for single 10 s windows (5 to 8 bpm in ordinary rooms, 1 to 4 at best), so the implementation is sound. LGI and OMIT coincide because after temporal normalisation both remove almost the same colour direction (as in the pyVHR reference code). All windows with their quality indices are in `research/results/pulse/ubfc_windows.csv` for the quality-gate study (B1).
 
 First session-like recording (the author at the MacBook Pro camera, 5.6 min, test of the session window): median POS SNR -1.3 dB against 3.5 dB on UBFC, forehead and cheeks disagree by a median of 11 bpm, 23 to 28 % of the windows above 0 dB. The pulse from the work's own camera and room is weaker than on UBFC; the quality gate will decide how much of it is usable.
+
+## 11. Quality gate study (B1, 10 Dec 2026)
+
+`research/src/opstate/extract/pulse_gate.py`, results in `research/results/pulse/gate_summary.md`, `gate.json` and `gate.png`. The UBFC skin traces are cached once (face tracking of the six videos, 67 s), then POS and CHROM windows of 4 to 20 s are computed from the cache. A gate ranks the windows by a quality index and keeps the best share of them; the error of the kept windows is computed at every coverage (risk against coverage, Geifman and El-Yaniv 2017). Indices: spectral SNR, ratio of the two highest peaks, agreement between POS on the forehead and on the cheeks, agreement between POS and CHROM, and their combinations (mean of percentile ranks). Thresholds are checked with leave-one-subject-out, intervals resample whole subjects.
+
+Results, 10 s windows, 291 windows of 6 subjects, MAE without a gate 4.68 bpm (95 % interval over subjects 2.1 to 8.0):
+
+| Gate | MAE at 80 % kept | at 60 % | at 40 % | threshold carried to an unseen subject, 50 % target: coverage, MAE |
+|---|---|---|---|---|
+| SNR | 4.17 | 3.07 | 2.71 | 50 %, 2.60 |
+| peak ratio | 3.77 | 2.99 | 2.65 | 50 %, 2.66 |
+| POS-CHROM agreement | 3.75 | 3.86 | 3.80 | 67 %, 3.31 |
+| forehead-cheeks agreement | 4.38 | 4.18 | 3.93 | 64 %, 4.15 |
+| all four combined | 3.70 | 2.76 | 2.96 | 52 %, 2.57 |
+| oracle (true error) | 2.39 | 1.35 | 0.67 | |
+
+Findings:
+
+1. SNR and peak ratio are the useful indices: keeping half of the windows roughly halves the error (4.7 to 2.6 bpm, within 5 bpm 69 % to 88 %), and the threshold carries over to an unseen subject. The two agreement indices help little, and combining indices adds nothing over SNR alone. The oracle shows that much more is possible in principle.
+2. The gain comes from people, not from windows. Keeping the same share of every subject's windows, the error stays at 4.2 to 4.6 bpm, and the rank correlation of SNR with the error inside a subject has a median of 0.03. The gate therefore separates recordings where the pulse is weak (subject 3: MAE 11.8 bpm, median SNR 1.0 dB; subject 4: 6.9 bpm, -0.2 dB) from good ones (subjects 5 and 8: 0.6 and 2.0 bpm, 4.9 and 6.4 dB). At SNR above 3 dB, subjects 3 and 4 keep 25 % and 16 % of their windows, subjects 5 and 8 about 90 %.
+3. The large errors of subjects 3 and 4 are shared by all regions and both methods (all read 82 to 92 bpm against a reference of 100 to 107 bpm), so agreement between regions or methods cannot detect them: every region sees the same face, the same light and the same artefact. Some of these windows even have a high SNR (7.8 dB at an error of 16 bpm).
+4. Longer windows are better: without a gate the MAE falls from 5.4 bpm (4 s) to 4.5 bpm (15 s); with the SNR gate from 4.8 to 2.8 bpm. The first reading comes after one window length; with the gate it is not delayed on UBFC except at 20 s (23 s). For offline segment medians (flights of several minutes) the time to the first reading does not matter, so 15 s windows are the better choice there; 10 s is the compromise for a live display.
+5. The author's own test recording (MacBook Pro camera, 327 windows): with the UBFC thresholds the gate would keep 16 % of the windows (75 % target, 0.62 dB) or 1 % (50 % target, 3.47 dB); SNR above 0 dB keeps 24 %. By finding 2 this reads as a recording-level verdict: in this camera and room the pulse is in the range of UBFC's weakest subjects.
+
+Limits: 6 subjects, seated and still, lit evenly; windows overlap, so the effective sample is closer to 6 than to 291, and the intervals are wide.

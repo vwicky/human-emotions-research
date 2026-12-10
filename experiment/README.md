@@ -6,6 +6,7 @@
 | [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, fields, farmhouses |
 | [sim/meshes.py](sim/meshes.py) | generated meshes (ground, gable buildings, silos, bales, fences) with textures repeated at real size |
 | [sim/fetch_textures.py](sim/fetch_textures.py) | downloads the photo materials of the scenery (ambientCG, CC0) |
+| [sim/make_drone.py](sim/make_drone.py) | builds the course drone from PX4's X500: propeller guard instead of propeller collisions, forward camera |
 | [sim/install.sh](sim/install.sh) | links the worlds and models into a PX4-Autopilot checkout |
 | [sim/director.py](sim/director.py) | wind and gusts on the drone, chase camera, target markers |
 | [flight/bridge.py](flight/bridge.py) | MAVLink link, gate tracking, error measures, flight recorder |

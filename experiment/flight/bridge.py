@@ -25,6 +25,7 @@ END_DWELL = 3.0         # s on the ground (outside the yard) after which the fli
 YARD_GRACE = 15.0       # s more allowed on the ground in the yard after the delivery
 ON_GROUND = mavutil.mavlink.MAV_LANDED_STATE_ON_GROUND
 SIM_ERROR_SPEED = 60.0  # m/s; a multirotor of this size cannot move faster: the physics has failed
+SIM_ERROR_DEPTH = -1.0  # m; below the ground the physics has failed too
 
 
 # ---------------------------------------------------------------- MAVLink
@@ -272,7 +273,8 @@ class Flight:
             self.recorder.event('disarmed', x=float(s.position[0]), y=float(s.position[1]))
         self.was_armed = s.armed
         if s.armed and not self.sim_error and (not np.all(np.isfinite(s.position))
-                                               or float(np.linalg.norm(s.velocity)) > SIM_ERROR_SPEED):
+                                               or float(np.linalg.norm(s.velocity)) > SIM_ERROR_SPEED
+                                               or s.position[2] < SIM_ERROR_DEPTH):
             self.sim_error = True
             self.recorder.event('sim_error', speed=float(np.linalg.norm(s.velocity)),
                                 x=float(s.position[0]), y=float(s.position[1]), z=float(s.position[2]))

@@ -112,6 +112,7 @@ class Console:
         self.warning = None                     # (text, since)
         self.toast = None                       # (text, since)
         self._video, self._video_key = None, None
+        self.help = False                       # key help panel (H)
         self.session = session                  # session mode: no scores, the window closes after landing
         self._escape_at = 0.0
         self._restart_at = 0.0
@@ -213,54 +214,133 @@ class Console:
             band = self.screen.subsurface((0, min(y, h - bh), w, bh)).copy()
             self.screen.blit(band, (random.randrange(-60, 60), min(y, h - bh)))
 
+    # -- layout: flight state top left, timer and next target top centre, link and battery top right,
+    #    one alert banner below them, short confirmations below the centre, radio bottom right
+    def _panel(self, rect, alpha=150, colour=(10, 12, 16)):
+        surf = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(surf, (*colour, alpha), surf.get_rect(), border_radius=10)
+        self.screen.blit(surf, rect.topleft)
+
+    def _lines(self, lines, pos, anchor='topleft', alpha=150, pad=12, gap=4):
+        """A panel holding several (text, font, colour) lines; returns its rectangle."""
+        imgs = [(font or self.font).render(text, True, colour) for text, font, colour in lines]
+        width = max(img.get_width() for img in imgs) + 2 * pad
+        height = sum(img.get_height() for img in imgs) + gap * (len(imgs) - 1) + 2 * pad
+        rect = pygame.Rect(0, 0, width, height)
+        setattr(rect, anchor, pos)
+        self._panel(rect, alpha)
+        y = rect.top + pad
+        for img in imgs:
+            x = rect.centerx - img.get_width() // 2 if anchor in ('midtop', 'midbottom', 'center') else rect.left + pad
+            self.screen.blit(img, (x, y))
+            y += img.get_height() + gap
+        return rect
+
+    @staticmethod
+    def _wrap(text, font, width):
+        words, lines, line = text.split(), [], ''
+        for word in words:
+            trial = f'{line} {word}'.strip()
+            if font.size(trial)[0] <= width or not line:
+                line = trial
+            else:
+                lines.append(line)
+                line = word
+        return lines + ([line] if line else [])
+
+    def _alert(self, now):
+        """The single most important message, or None: (text, colour)."""
+        s, f = self.mav.state, self.flight
+        if f.sim_error:
+            return 'SIMULATOR ERROR', BAD
+        if 0 <= s.battery <= 15:
+            return 'LOW BATTERY', BAD
+        if f.delivered_at and now - f.delivered_at < 4:
+            return 'LOAD DELIVERED - TAKE OFF', (40, 150, 80)
+        if f.notice and now - f.notice[1] < 6:
+            return 'PX4: ' + f.notice[0], (240, 170, 60)
+        return None
+
     def _draw_hud(self):
         w, h = self.screen.get_size()
         s, f, now = self.mav.state, self.flight, time.time()
-        self._text(f'{s.mode}   {"ARMED" if s.armed else "DISARMED"}', (16, 14), ACCENT if s.armed else FG)
-        t = now - f.t_armed if f.t_armed and not f.finished else 0
-        self._text(f'{int(t // 60):02d}:{int(t % 60):02d}', (w // 2, 14), anchor='midtop', font=self.big)
-        label = 'VIEW  FPV' if self.view == 'fpv' else 'VIEW  3RD PERSON'
-        self.button = self._text(label + '   [V]', (w - 16, 14), anchor='topright')
-
-        q = self.link.quality
-        blink = self.link.alarmed and int(now * 3) % 2 == 0
-        self._text(f'LINK {q:3.0f}%' + ('  LOW' if self.link.alarmed else ''), (w - 16, 54), anchor='topright',
-                   colour=BAD if self.link.alarmed else GOOD, alpha=230 if blink else 150)
-        if s.battery >= 0:
-            self._text(f'BAT {s.battery:3d}%', (w - 16, 90), anchor='topright', colour=BAD if s.battery <= 15 else FG)
-
-        if f.notice and now - f.notice[1] < 6:          # PX4's warnings, e.g. an arming refusal
-            self._text('PX4: ' + f.notice[0], (w // 2, 120), anchor='midtop', colour=(255, 210, 120), alpha=200)
-
-        if s.battery is not None and 0 <= s.battery <= 15:
-            self._text('LOW BATTERY', (w // 2, 66), anchor='midtop', font=self.big, colour=(255, 255, 255), alpha=200)
-
         speed = math.hypot(s.velocity[0], s.velocity[1])
-        self._text(f'ALT {s.position[2]:5.1f} m   SPD {speed:4.1f} m/s', (16, h - 16), anchor='bottomleft')
-        self._text('SPACE ack   F spot   1/2/3 altitude band   V view', (16, h - 52), anchor='bottomleft',
-                   font=self.small, colour=DIM)
+
+        # top left: flight state
+        self._lines([(f'{s.mode}   {"ARMED" if s.armed else "DISARMED"}', self.font, ACCENT if s.armed else FG),
+                     (f'ALT {s.position[2]:5.1f} m   SPD {speed:4.1f} m/s', self.font, FG)], (16, 14))
+
+        # top centre: timer, next target, gates
+        t = now - f.t_armed if f.t_armed and not f.finished else 0
+        nxt = f.tracker.next_gate
+        target = f'GATE {nxt}' if nxt else ('DELIVERY  farm yard' if f.delivered_at is None else 'LAND  H')
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
-        nxt = f.tracker.next_gate
-        target = f'GATE {nxt}' if nxt else ('DELIVERY  (farm yard)' if f.delivered_at is None else 'LAND  H')
-        self._text(target, (w // 2, h - 52), anchor='midbottom', font=self.big)
-        self._text(f'passed {passed}   missed {missed}', (w // 2, h - 16), anchor='midbottom',
-                   colour=BAD if missed else GOOD)
+        top = self._lines([(f'{int(t // 60):02d}:{int(t % 60):02d}', self.small, DIM),
+                           (target, self.big, FG),
+                           (f'passed {passed}   missed {missed}', self.small, BAD if missed else GOOD)],
+                          (w // 2, 14), anchor='midtop')
+
+        # top right: link, battery, view button
+        blink = self.link.alarmed and int(now * 3) % 2 == 0
+        link_colour = (BAD if blink else (255, 140, 120)) if self.link.alarmed else GOOD
+        right = self._lines([(f'LINK {self.link.quality:3.0f}%' + ('  LOW' if self.link.alarmed else ''), self.font,
+                              link_colour),
+                             (f'BAT  {s.battery:3d}%' if s.battery >= 0 else 'BAT   --', self.font,
+                              BAD if 0 <= s.battery <= 15 else FG),
+                             (('VIEW FPV' if self.view == 'fpv' else 'VIEW 3RD') + '  [V]', self.small, DIM)],
+                            (w - 16, 14), anchor='topright')
+        self.button = right
+
+        # one alert banner below the top row
+        alert = self._alert(now)
+        if alert:
+            text, colour = alert
+            img = self.big.render(text, True, (255, 255, 255))
+            rect = img.get_rect(midtop=(w // 2, top.bottom + 14)).inflate(36, 16)
+            self._panel(rect, 210, colour)
+            self.screen.blit(img, img.get_rect(center=rect.center))
+
+        # short confirmations of the pilot's own actions, below the centre
         if self.toast and now - self.toast[1] < 2.0:
-            self._text(self.toast[0], (w // 2, h // 2 + 60), anchor='midtop', colour=ACCENT)
+            self._lines([(self.toast[0], self.small, ACCENT)], (w // 2, int(h * 0.64)), anchor='midtop', alpha=170)
+
         self._draw_radio(w, h, now)
+        if self.help:
+            self._lines([('KEYS', self.small, DIM),
+                         ('T take off    L land    W/S climb    A/D turn    arrows fly', self.small, FG),
+                         ('Space acknowledge    F mark target    1 2 3 altitude band', self.small, FG),
+                         ('V view    R R restart    Esc Esc end flight    H hide', self.small, FG)],
+                        (16, h - 16), anchor='bottomleft', alpha=190)
+        else:
+            self._lines([('H  keys', self.small, DIM)], (16, h - 16), anchor='bottomleft', alpha=110, pad=8)
 
     def _draw_radio(self, w, h, now):
-        """Message log of the radio, bottom right; the newest call is highlighted for a few seconds."""
-        x, y = w - 16, h - 16
-        for t, sender, text in reversed(self.radio.log):
+        """Radio box, bottom right: the last three messages, wrapped; the newest call highlighted."""
+        width = min(460, int(w * 0.38))
+        inner = width - 24
+        blocks = []
+        for t, sender, text in list(self.radio.log)[-3:]:
             fresh = now - t < 8 and sender != 'YOU'
             colour = ACCENT if fresh else (FG if now - t < 30 else DIM)
-            stamp = time.strftime('%H:%M:%S', time.localtime(t))
-            rect = self._text(f'{stamp} {sender}: {text}', (x, y), anchor='bottomright', font=self.small,
-                              colour=colour, alpha=190 if fresh else 120)
-            y = rect.top - 10
-        self._text('RADIO', (x, y), anchor='bottomright', font=self.small, colour=DIM)
+            head = self.small.render(f'{time.strftime("%H:%M:%S", time.localtime(t))}  {sender}', True, DIM)
+            body = [self.small.render(line, True, colour) for line in self._wrap(text, self.small, inner)]
+            blocks.append((head, body))
+        title = self.small.render('RADIO', True, DIM)
+        height = 12 + title.get_height() + 6 + sum(
+            hd.get_height() + 2 + sum(b.get_height() for b in body) + 8 for hd, body in blocks) + 4
+        rect = pygame.Rect(w - 16 - width, h - 16 - height, width, height)
+        self._panel(rect, 150)
+        y = rect.top + 12
+        self.screen.blit(title, (rect.left + 12, y))
+        y += title.get_height() + 6
+        for head, body in blocks:
+            self.screen.blit(head, (rect.left + 12, y))
+            y += head.get_height() + 2
+            for img in body:
+                self.screen.blit(img, (rect.left + 12, y))
+                y += img.get_height()
+            y += 8
 
     def _draw_summary(self, summary):
         w, h = self.screen.get_size()
@@ -302,6 +382,8 @@ class Console:
                             self.done = True
                     elif e.key == pygame.K_v:
                         self.toggle_view()
+                    elif e.key == pygame.K_h:
+                        self.help = not self.help
                     elif e.key == pygame.K_t:
                         self.mav.takeoff()
                     elif e.key == pygame.K_l:
@@ -339,7 +421,6 @@ class Console:
                 self.flight.step(sticks, self.director.wind_state, self.view)
                 if self.flight.just_delivered:
                     self.flight.just_delivered = False
-                    self.toast = ('LOAD DELIVERED - TAKE OFF (W / LEFT STICK UP)', now)
                     if s.mode != 'POSCTL':
                         self.mav.position_mode()    # after a landing in Land mode, back to manual flight
                 if self.flight.end_requested and s.armed and now - self._disarm_sent > 1:

@@ -255,8 +255,9 @@ class Console:
             return 'SIMULATOR ERROR', BAD
         if 0 <= s.battery <= 15:
             return 'LOW BATTERY', BAD
-        if f.delivered_at and now - f.delivered_at < 4:
-            return 'LOAD DELIVERED - TAKE OFF', (40, 150, 80)
+        left = f.yard_time_left
+        if left is not None:
+            return f'LOAD DELIVERED - TAKE OFF: W or T  ({left:.0f} s)', (40, 150, 80)
         if f.notice and now - f.notice[1] < 6:
             return 'PX4: ' + f.notice[0], (240, 170, 60)
         return None

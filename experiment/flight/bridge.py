@@ -22,7 +22,7 @@ IMPACT_ACCEL = 25.0     # m/s^2 above gravity counted as an impact (collision or
 NEAR_GATE = 10.0        # m from the gate centre within which a plane crossing counts
 PAD_RADIUS = 1.5        # m, landing on the pad
 END_DWELL = 3.0         # s on the ground (outside the yard) after which the flight ends
-YARD_GRACE = 15.0       # s more allowed on the ground in the yard after the delivery
+YARD_GRACE = 30.0       # s more allowed on the ground in the yard after the delivery
 ON_GROUND = mavutil.mavlink.MAV_LANDED_STATE_ON_GROUND
 SIM_ERROR_SPEED = 60.0  # m/s; a multirotor of this size cannot move faster: the physics has failed
 SIM_ERROR_DEPTH = -1.0  # m; below the ground the physics has failed too
@@ -337,6 +337,15 @@ class Flight:
         elif dwell >= END_DWELL + (YARD_GRACE if in_yard else 0) and not self.end_requested:
             self.end_requested = True
             self.recorder.event('landed_end', x=float(s.position[0]), y=float(s.position[1]))
+
+    @property
+    def yard_time_left(self):
+        """Seconds left to take off from the yard after the delivery (None when not waiting there)."""
+        if self.delivered_at is None or self._ground_since is None:
+            return None
+        if float(np.linalg.norm(self.mav.state.position[:2] - self.drop)) > course.DELIVERY_RADIUS:
+            return None
+        return max(0.0, END_DWELL + YARD_GRACE - (time.time() - self._ground_since))
 
     @property
     def finished(self):

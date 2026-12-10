@@ -229,6 +229,9 @@ class Console:
         if s.battery >= 0:
             self._text(f'BAT {s.battery:3d}%', (w - 16, 90), anchor='topright', colour=BAD if s.battery <= 15 else FG)
 
+        if f.notice and now - f.notice[1] < 6:          # PX4's warnings, e.g. an arming refusal
+            self._text('PX4: ' + f.notice[0], (w // 2, 120), anchor='midtop', colour=(255, 210, 120), alpha=200)
+
         if s.battery is not None and 0 <= s.battery <= 15:
             self._text('LOW BATTERY', (w // 2, 66), anchor='midtop', font=self.big, colour=(255, 255, 255), alpha=200)
 
@@ -347,6 +350,9 @@ class Console:
                     'x': round(float(s.position[0]), 2), 'y': round(float(s.position[1]), 2),
                     'z': round(float(s.position[2]), 2), 'speed': round(speed, 2),
                     'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view})
+                if self.flight.sim_error:
+                    self.toast = ('SIMULATOR ERROR - THE FLIGHT IS STOPPED', now)
+                    self.done = True
                 if self.flight.finished:
                     summary, t_summary = finish(), now
             elif self.session and now - t_summary > 2.5:

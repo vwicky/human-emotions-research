@@ -97,7 +97,9 @@ def main():
             summary['gate_errors'] = summary['gates_missed'] - len(summary['skipped_gates_instructed'])
             # 'landed': ended by disarming after landing; 'stopped': window closed while airborne or before takeoff
             # 'restart': the pilot restarted the flight (session mode)
-            summary['ended_by'] = 'restart' if console.restart else ('landed' if flight.finished else 'stopped')
+            # 'sim_error': the physics failed (impossible speed); a technical end, the flight is repeated
+            summary['ended_by'] = ('sim_error' if flight.sim_error else 'restart' if console.restart
+                                   else 'landed' if flight.finished else 'stopped')
             result.update(summary)
         return result
 

@@ -642,6 +642,13 @@ class SessionWindow(QMainWindow):
                   flight_time_s=summary.get('flight_time_s'), gates_passed=summary.get('gates_passed'))
             self._show_flight()
             return
+        if summary.get('ended_by') == 'sim_error':
+            self._void('the simulator physics failed (impossible speed)')
+            QMessageBox.information(self, 'Simulator error',
+                                    'The simulator physics failed during this flight (usually after a fast hit on a '
+                                    'gate). The attempt is kept as void and the flight starts again.')
+            self._show_flight()
+            return
         if summary.get('ended_by') != 'landed' or summary.get('flight_time_s') is None:
             box = QMessageBox(self)
             box.setWindowTitle('Flight ended early')

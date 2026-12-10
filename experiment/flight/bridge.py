@@ -24,6 +24,7 @@ PAD_RADIUS = 1.5        # m, landing on the pad
 END_DWELL = 3.0         # s on the ground (outside the yard) after which the flight ends
 YARD_GRACE = 15.0       # s more allowed on the ground in the yard after the delivery
 ON_GROUND = mavutil.mavlink.MAV_LANDED_STATE_ON_GROUND
+SIM_ERROR_SPEED = 60.0  # m/s; a multirotor of this size cannot move faster: the physics has failed
 
 
 # ---------------------------------------------------------------- MAVLink
@@ -80,7 +81,7 @@ class MavLink:
             elif kind == 'EXTENDED_SYS_STATE':
                 s.landed = m.landed_state
             elif kind == 'STATUSTEXT':
-                s.messages.append((time.time(), m.text))
+                s.messages.append((time.time(), m.text, m.severity))
 
     def sticks(self, pitch, roll, climb, yaw):
         """All in -1..1; climb 0 holds the height in Position mode."""
@@ -258,6 +259,8 @@ class Flight:
         self.end_requested = False              # the console disarms the drone when set
         self._airborne = False
         self._ground_since = None
+        self.sim_error = False                  # the physics failed (for example after a fast hit on a gate)
+        self.notice = None                      # (text, time) of PX4's latest warning, shown by the console
 
     def step(self, sticks, wind, view):
         s, now = self.mav.state, time.time()
@@ -268,6 +271,13 @@ class Flight:
             self.t_disarmed = now
             self.recorder.event('disarmed', x=float(s.position[0]), y=float(s.position[1]))
         self.was_armed = s.armed
+        if s.armed and not self.sim_error and (not np.all(np.isfinite(s.position))
+                                               or float(np.linalg.norm(s.velocity)) > SIM_ERROR_SPEED):
+            self.sim_error = True
+            self.recorder.event('sim_error', speed=float(np.linalg.norm(s.velocity)),
+                                x=float(s.position[0]), y=float(s.position[1]), z=float(s.position[2]))
+        if self.sim_error:
+            return                  # nothing after a physics failure is flight data
 
         dev = float('nan')
         if s.armed and s.position[2] > 0.5:
@@ -283,8 +293,10 @@ class Flight:
             self.recorder.event('impact', accel=s.accel, z=float(s.position[2]))
         self._ground(s, now)
         while s.messages:
-            t, text = s.messages.pop(0)
-            self.recorder.event('px4_message', text=text, px4_time=t)
+            t, text, severity = s.messages.pop(0)
+            self.recorder.event('px4_message', text=text, severity=severity, px4_time=t)
+            if severity <= mavutil.mavlink.MAV_SEVERITY_WARNING:
+                self.notice = (text, now)
 
         if not s.armed:
             return                  # telemetry covers the flight only, not the wait on the pad

@@ -92,6 +92,71 @@ def make_textures():
         d.text((256, 262), label, font=font if label == 'H' else small_font, fill=colour, anchor='mm')
         img.save(TEXTURES / f'{name}.png')
 
+    # farm: barn planks with a door and trim, corrugated roof, silo metal, hay, yard gravel, crop fields
+    planks = np.zeros((512, 512, 3), np.float32)
+    grain = 0.6 * _noise(512, 8, rng) + 0.4 * rng.random((512, 512))
+    planks[:] = np.array([0.50, 0.12, 0.09])
+    planks *= (0.85 + 0.25 * grain)[..., None]
+    planks[:, ::32] *= 0.55                                        # plank grooves
+    img = Image.fromarray((planks.clip(0, 1) * 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, 511, 16], fill=(235, 232, 225))
+    d.rectangle([0, 494, 511, 511], fill=(235, 232, 225))
+    d.rectangle([176, 230, 336, 494], outline=(235, 232, 225), width=10)       # door with a white X
+    d.line([181, 235, 331, 489], fill=(235, 232, 225), width=10)
+    d.line([331, 235, 181, 489], fill=(235, 232, 225), width=10)
+    img.save(TEXTURES / 'barn_wall.png')
+
+    yy, xx = np.mgrid[0:256, 0:512]
+    wave = 0.75 + 0.25 * np.sin(xx / 512 * 2 * np.pi * 40)
+    roof = np.stack([0.42 * wave, 0.44 * wave, 0.46 * wave], -1) * (0.9 + 0.1 * _noise(512, 16, rng)[:256])[..., None]
+    Image.fromarray((roof.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'roof_metal.png')
+
+    silo = np.ones((512, 512, 3), np.float32) * np.array([0.78, 0.80, 0.82])
+    silo *= (0.9 + 0.1 * _noise(512, 32, rng))[..., None]
+    silo[::42, :] *= 0.6                                           # ring seams
+    silo[:, ::64] *= 0.8                                           # vertical seams
+    streaks = _noise(512, 6, rng) * np.linspace(0.6, 1.0, 512)[:, None]   # faint weathering, more near the top
+    silo *= (1 - 0.12 * (streaks > 0.7))[..., None]
+    Image.fromarray((silo.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'silo.png')
+
+    straw = 0.5 * rng.random((512, 512)) + 0.5 * _noise(512, 4, rng)
+    hay = np.stack([0.80 * (0.75 + 0.3 * straw), 0.66 * (0.75 + 0.3 * straw), 0.30 * (0.7 + 0.3 * straw)], -1)
+    hay *= (0.85 + 0.15 * np.sin(np.arange(512) / 3.0))[:, None, None]       # wound layers
+    Image.fromarray((hay.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'hay.png')
+
+    grit = 0.5 * rng.random((512, 512)) + 0.5 * _noise(512, 6, rng)
+    gravel = np.stack([0.50 + 0.25 * grit, 0.46 + 0.22 * grit, 0.40 + 0.20 * grit], -1)
+    Image.fromarray((gravel.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'gravel.png')
+
+    img = Image.new('RGB', (512, 512), (245, 200, 30))
+    d = ImageDraw.Draw(img)
+    d.rectangle([10, 10, 501, 501], outline=(20, 20, 20), width=24)
+    d.rectangle([186, 120, 326, 250], outline=(20, 20, 20), width=14)          # a parcel
+    d.line([186, 165, 326, 165], fill=(20, 20, 20), width=10)
+    d.text((256, 360), 'DROP', font=ImageFont.truetype(FONT, 110), fill=(20, 20, 20), anchor='mm')
+    img.save(TEXTURES / 'pad_drop.png')
+
+    soil = 0.6 * _noise(size, 32, rng) + 0.4 * rng.random((size, size))
+    rows = np.stack([0.36 + 0.08 * soil, 0.26 + 0.06 * soil, 0.17 + 0.04 * soil], -1)
+    crop = (np.arange(size) % (size // 40)) < (size // 40) * 0.45       # 40 rows on a 40 m tile
+    leaf = np.stack([0.22 + 0.10 * soil, 0.45 + 0.15 * soil, 0.14 + 0.05 * soil], -1)
+    rows[:, crop] = leaf[:, crop]
+    Image.fromarray((rows.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'crop_rows.png')
+
+    n = 0.6 * _noise(size, 48, rng) + 0.4 * rng.random((size, size))
+    wheat = np.stack([0.76 + 0.12 * n, 0.64 + 0.10 * n, 0.30 + 0.08 * n], -1)
+    wheat *= (0.93 + 0.07 * ((np.arange(size) // 6) % 2))[:, None, None]
+    Image.fromarray((wheat.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'wheat.png')
+
+    # house roof: terracotta tiles in rows
+    tiles = np.ones((256, 512, 3), np.float32) * np.array([0.62, 0.28, 0.18])
+    tiles *= (0.85 + 0.15 * _noise(512, 16, rng)[:256])[..., None]
+    tiles[::16, :] *= 0.6
+    for r in range(0, 256, 16):
+        tiles[r:r + 16, (np.arange(512) + (r // 16 % 2) * 12) % 24 == 0] *= 0.7
+    Image.fromarray((tiles.clip(0, 1) * 255).astype(np.uint8)).save(TEXTURES / 'roof_tiles.png')
+
     # slalom pole: red and white bands
     img = Image.new('RGB', (64, 512), (240, 240, 240))
     d = ImageDraw.Draw(img)
@@ -155,13 +220,20 @@ def pad_model(name, x, y, texture):
 def ground_model():
     half = GROUND_TILE * GROUND_TILES / 2
     tiles = []
+    rng = np.random.default_rng(40)
     for i in range(GROUND_TILES):
         for j in range(GROUND_TILES):
             x = -half + GROUND_TILE * (i + 0.5)
             y = -half + GROUND_TILE * (j + 0.5)
-            tiles.append(f'<visual name="tile_{i}_{j}"><pose>{x} {y} 0 0 0 0</pose>'
+            # farm fields around the meadow of the course: crop rows and wheat, rows in two directions
+            field = abs(x) > COURSE_BOX[0] + 10 or abs(y) > COURSE_BOX[1] + 10
+            kind = rng.choice(['crop_rows.png', 'wheat.png', 'grass.png'], p=[0.4, 0.35, 0.25]) if field \
+                else 'grass.png'
+            mat = material(texture=kind, normal='grass_normal.png' if kind == 'grass.png' else None)
+            yaw = 0 if (i + j) % 2 else math.pi / 2
+            tiles.append(f'<visual name="tile_{i}_{j}"><pose>{x} {y} 0 0 0 {yaw:.4f}</pose>'
                          f'<geometry><plane><normal>0 0 1</normal><size>{GROUND_TILE} {GROUND_TILE}</size></plane></geometry>'
-                         f'{material(texture="grass.png", normal="grass_normal.png")}</visual>')
+                         f'{mat}</visual>')
     return ('<model name="ground_plane"><static>true</static><link name="link">'
             '<collision name="collision"><geometry><plane><normal>0 0 1</normal><size>1 1</size></plane></geometry>'
             '<surface><friction><ode/></friction><bounce/><contact/></surface></collision>'
@@ -192,17 +264,104 @@ def scenery():
     for i in range(70):
         x, y = outside_point(55, 170)
         parts.append(fuel('Oak tree' if i % 3 else 'Pine Tree', f'tree_{i}', x, y, rng.uniform(0, 6.28)))
-    for i in range(9):
+    for i in range(9):                          # farmhouses of a village around the fields
         a = 2 * math.pi * i / 9 + 0.3
         r = rng.uniform(115, 165)
-        w, d, h = rng.uniform(10, 22), rng.uniform(10, 18), rng.choice([6.0, 9.0, 12.0, 18.0])
-        facade = material(texture=f'facade_{i % 3}.png')
-        roof = material((0.32, 0.30, 0.30))
-        parts.append(
-            f'<model name="building_{i}"><static>true</static>'
-            f'<pose>{r * math.cos(a):.2f} {r * math.sin(a):.2f} 0 0 0 {a + math.pi / 2:.2f}</pose>'
-            f'{box_link("walls", (0, 0, h / 2, 0, 0, 0), (w, d, h), facade)}'
-            f'{box_link("roof", (0, 0, h + 0.15, 0, 0, 0), (w + 0.4, d + 0.4, 0.3), roof)}</model>')
+        w, d, h = rng.uniform(7, 10), rng.uniform(9, 14), rng.choice([3.5, 4.0, 6.5])
+        parts.append(model(f'house_{i}', 'a', r * math.cos(a), r * math.sin(a), a + math.pi / 2,
+                           barn_links(w, d, h, f'facade_{i % 3}.png', 'roof_tiles.png')))
+    return ''.join(parts)
+
+
+def cylinder_link(name, pose, radius, length, mat):
+    geom = f'<geometry><cylinder><radius>{radius}</radius><length>{length}</length></cylinder></geometry>'
+    return (f'<link name="{name}"><pose>{" ".join(f"{v:.3f}" for v in pose)}</pose>'
+            f'<visual name="v">{geom}{mat}</visual><collision name="c">{geom}</collision></link>')
+
+
+def sphere_link(name, pose, radius, mat):
+    geom = f'<geometry><sphere><radius>{radius}</radius></sphere></geometry>'
+    return (f'<link name="{name}"><pose>{" ".join(f"{v:.3f}" for v in pose)}</pose>'
+            f'<visual name="v">{geom}{mat}</visual><collision name="c">{geom}</collision></link>')
+
+
+def model(name, variant, x, y, yaw, links):
+    """A static model of the base layout, placed in a variant."""
+    px, py, pyaw = course.place(variant, x, y, yaw)
+    return (f'<model name="{name}"><static>true</static><pose>{px:.3f} {py:.3f} 0 0 0 {pyaw:.4f}</pose>'
+            f'{"".join(links)}</model>')
+
+
+def barn_links(width, depth, wall, wall_texture='barn_wall.png', roof_texture='roof_metal.png'):
+    """Barn or house with a gable roof; the ridge runs along the local y axis."""
+    walls = material(texture=wall_texture)
+    roof = material(texture=roof_texture)
+    half = width / 2
+    gable = half * math.sqrt(2)                 # a square prism turned by 45 degrees fills both gables
+    slab = half * math.sqrt(2) + 0.4
+    off = 0.07
+    return [
+        box_link('walls', (0, 0, wall / 2, 0, 0, 0), (width, depth, wall), walls),
+        box_link('gable', (0, 0, wall, 0, math.pi / 4, 0), (gable, depth, gable), walls),
+        box_link('roof_e', (half / 2 + off, 0, wall + half / 2 + off, 0, math.pi / 4, 0), (slab, depth + 0.6, 0.16), roof),
+        box_link('roof_w', (-half / 2 - off, 0, wall + half / 2 + off, 0, -math.pi / 4, 0), (slab, depth + 0.6, 0.16), roof),
+    ]
+
+
+def silo_links(radius, height):
+    metal = material(texture='silo.png')
+    return [cylinder_link('body', (0, 0, height / 2, 0, 0, 0), radius, height, metal),
+            sphere_link('dome', (0, 0, height, 0, 0, 0), radius, metal)]
+
+
+def fence_links(length, posts_every=2.8):
+    wood = material((0.45, 0.33, 0.22))
+    n = int(length // posts_every) + 1
+    links = [box_link(f'post_{k}', (-length / 2 + k * length / (n - 1), 0, 0.65, 0, 0, 0), (0.12, 0.12, 1.3), wood)
+             for k in range(n)]
+    links += [box_link(f'rail_{k}', (0, 0, z, 0, 0, 0), (length, 0.06, 0.12), wood) for k, z in enumerate((0.5, 1.1))]
+    return links
+
+
+def round_bale(name, variant, x, y, yaw=0.0):
+    """A round hay bale lying on its side."""
+    return model(name, variant, x, y, yaw,
+                 [cylinder_link('bale', (0, 0, 0.75, math.pi / 2, 0, 0), 0.75, 1.2, material(texture='hay.png'))])
+
+
+def farm(variant):
+    """The delivery farm next to the route: a gravel yard with the drop pad, open towards the route
+    (east in the base layout), a barn behind it, two silos, fences on the north and south, hay bales."""
+    dx, dy = course.DELIVERY
+    parts = [
+        model('farm_yard', variant, dx, dy, 0, [box_link('ground', (0, 0, 0.004, 0, 0, 0), (15, 15, 0.008),
+                                                          material(texture='gravel.png'), collide=False)]),
+        model('drop_pad', variant, dx, dy, 0, [box_link('pad', (0, 0, 0.012, 0, 0, 0), (3, 3, 0.01),
+                                                         material(texture='pad_drop.png'), collide=False)]),
+        model('barn', variant, dx - 12, dy, 0, barn_links(10, 14, 5)),
+        model('silo_1', variant, dx - 8, dy + 12, 0, silo_links(2.5, 12)),
+        model('silo_2', variant, dx - 3, dy + 14, 0, silo_links(1.8, 9)),
+        model('fence_n', variant, dx, dy + 8, 0, fence_links(14)),
+        model('fence_s', variant, dx, dy - 8, 0, fence_links(14)),
+    ]
+    bales = [(-5.0, -5.5), (-3.5, -5.6), (-4.2, -6.9), (2.0, -12.0), (3.6, -12.1), (5.2, -11.8), (-16, 9), (-16, 10.6)]
+    parts += [round_bale(f'bale_{k}', variant, dx + bx, dy + by) for k, (bx, by) in enumerate(bales)]
+    return ''.join(parts)
+
+
+def far_farms():
+    """Barns, silos and bale rows in the fields outside the course area (scenery only)."""
+    rng = np.random.default_rng(77)
+    parts = []
+    for i, (x, y) in enumerate([(-120, 40), (110, -60), (60, 150), (-80, -150), (150, 110)]):
+        yaw = float(rng.uniform(0, math.pi))
+        parts.append(model(f'far_barn_{i}', 'a', x, y, yaw, barn_links(9, 16, 4.5)))
+        parts.append(model(f'far_silo_{i}', 'a', x + 10 * math.cos(yaw), y + 10 * math.sin(yaw), 0,
+                           silo_links(2.2, 10)))
+        for k in range(6):
+            bx, by = x + rng.uniform(-30, 30), y + rng.uniform(-30, 30)
+            if abs(bx) > COURSE_BOX[0] + 5 or abs(by) > COURSE_BOX[1] + 5:
+                parts.append(round_bale(f'far_bale_{i}_{k}', 'a', bx, by, float(rng.uniform(0, math.pi))))
     return ''.join(parts)
 
 
@@ -254,7 +413,7 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
 def make_world(variant, level):
     name = course.world_name(variant, level)
     lvl = course.LEVELS[level]
-    parts = [WORLD_HEAD.format(name=name), ground_model(), scenery()]
+    parts = [WORLD_HEAD.format(name=name), ground_model(), scenery(), far_farms(), farm(variant)]
     parts.append(pad_model('pad_start', 0, 0, 'pad_start.png'))
     parts.append(pad_model('pad_land', *course.landing_pad(variant), 'pad_land.png'))
     parts.append(pad_cones('start', 0, 0))

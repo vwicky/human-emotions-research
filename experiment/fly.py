@@ -63,6 +63,7 @@ def main():
     mav.param_set('SIM_BAT_DRAIN', BATTERY_DRAIN_S)
     mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
     mav.param_set_int('SDLOG_MODE', SDLOG_ARMED_ONLY)     # stored by PX4, used from its next start
+    mav.param_set('COM_DISARM_LAND', 0.0)     # no auto-disarm: the delivery landing must not end the flight
     director = SimDirector(world, level, seed=seed)
     director.start()
 

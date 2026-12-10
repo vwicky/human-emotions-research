@@ -21,6 +21,9 @@ GRAVITY = 9.81
 IMPACT_ACCEL = 25.0     # m/s^2 above gravity counted as an impact (collision or hard landing)
 NEAR_GATE = 10.0        # m from the gate centre within which a plane crossing counts
 PAD_RADIUS = 1.5        # m, landing on the pad
+END_DWELL = 3.0         # s on the ground (outside the yard) after which the flight ends
+YARD_GRACE = 15.0       # s more allowed on the ground in the yard after the delivery
+ON_GROUND = mavutil.mavlink.MAV_LANDED_STATE_ON_GROUND
 
 
 # ---------------------------------------------------------------- MAVLink
@@ -35,6 +38,7 @@ class VehicleState:
     rates: tuple = (0.0, 0.0, 0.0)          # roll, pitch, yaw rate (rad/s)
     accel: float = GRAVITY                  # magnitude of the measured acceleration, m/s^2
     battery: float = -1.0                   # remaining, %
+    landed: int = 0                         # MAV_LANDED_STATE: 1 on ground, 2 in air, 3 takeoff, 4 landing
     boot_ms: int = 0
     messages: list = field(default_factory=list)
 
@@ -73,6 +77,8 @@ class MavLink:
                 s.accel = math.sqrt(m.xacc ** 2 + m.yacc ** 2 + m.zacc ** 2)
             elif kind == 'SYS_STATUS':
                 s.battery = m.battery_remaining
+            elif kind == 'EXTENDED_SYS_STATE':
+                s.landed = m.landed_state
             elif kind == 'STATUSTEXT':
                 s.messages.append((time.time(), m.text))
 
@@ -94,6 +100,15 @@ class MavLink:
         raw = struct.unpack('<f', struct.pack('<i', int(value)))[0]
         c.mav.param_set_send(c.target_system, c.target_component, name.encode(), raw,
                              mavutil.mavlink.MAV_PARAM_TYPE_INT32)
+
+    def request_interval(self, message_id, hz):
+        c = self.conn
+        c.mav.command_long_send(c.target_system, c.target_component,
+                                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                                message_id, 1e6 / hz, 0, 0, 0, 0, 0)
+
+    def disarm(self):
+        self.conn.arducopter_disarm()
 
     def takeoff(self):
         self.conn.set_mode('TAKEOFF')
@@ -164,8 +179,9 @@ class GateTracker:
 
 
 def route_points(variant):
-    """Ideal route: start pad, gate centres, landing pad (at a takeoff height of 2.5 m)."""
+    """Ideal route: start pad, gate centres, delivery, landing pad (at a takeoff height of 2.5 m)."""
     pts = [(0.0, 0.0, 2.5)] + [(g.x, g.y, g.z) for g in course.gates(variant)]
+    pts.append((*course.delivery(variant), 2.5))
     pts.append((*course.landing_pad(variant), 2.5))
     return np.array(pts)
 
@@ -236,6 +252,12 @@ class Flight:
         self._last_impact = 0.0
         self.deviation, self.rates = [], []
         self.max_tilt = 0.0
+        self.drop = np.array(course.delivery(variant))
+        self.delivered_at = self.delivery_offset = None
+        self.just_delivered = False             # read and cleared by the console
+        self.end_requested = False              # the console disarms the drone when set
+        self._airborne = False
+        self._ground_since = None
 
     def step(self, sticks, wind, view):
         s, now = self.mav.state, time.time()
@@ -259,6 +281,7 @@ class Flight:
             self.impacts += 1
             self._last_impact = now
             self.recorder.event('impact', accel=s.accel, z=float(s.position[2]))
+        self._ground(s, now)
         while s.messages:
             t, text = s.messages.pop(0)
             self.recorder.event('px4_message', text=text, px4_time=t)
@@ -277,6 +300,29 @@ class Flight:
             wind_speed=f'{wind.speed:.3f}', wind_dir=f'{wind.direction:.4f}', wind_gust=f'{wind.gust:.3f}',
             wind_fx=f'{wind.force[0]:.3f}', wind_fy=f'{wind.force[1]:.3f}',
             next_gate=self.tracker.next_gate or 0, route_dev='' if math.isnan(dev) else f'{dev:.3f}', view=view)
+
+    def _ground(self, s, now):
+        """Delivery and the end of the flight. PX4's own disarm after landing is switched off
+        (COM_DISARM_LAND 0), so a landing in the farm yard does not end the flight."""
+        if s.armed and s.position[2] > 1.0:
+            self._airborne = True
+        if not (s.armed and self._airborne and s.landed == ON_GROUND):
+            self._ground_since = None
+            return
+        d = float(np.linalg.norm(s.position[:2] - self.drop))
+        if self._ground_since is None:
+            self._ground_since = now
+            self.recorder.event('touchdown', x=float(s.position[0]), y=float(s.position[1]), drop_distance=d)
+        dwell = now - self._ground_since
+        in_yard = d <= course.DELIVERY_RADIUS
+        if in_yard and self.delivered_at is None:
+            if dwell >= course.DELIVERY_DWELL:
+                self.delivered_at, self.delivery_offset = now, d
+                self.just_delivered = True
+                self.recorder.event('delivered', drop_distance=d)
+        elif dwell >= END_DWELL + (YARD_GRACE if in_yard else 0) and not self.end_requested:
+            self.end_requested = True
+            self.recorder.event('landed_end', x=float(s.position[0]), y=float(s.position[1]))
 
     @property
     def finished(self):
@@ -300,6 +346,9 @@ class Flight:
             'max_tilt_deg': self.max_tilt,
             'impacts': self.impacts,
             'crashed': self.max_tilt > 70,
+            'delivered': self.delivered_at is not None,
+            'delivery_offset_m': self.delivery_offset,
+            'delivery_time_s': self.delivered_at - self.t_armed if self.delivered_at and self.t_armed else None,
             'landing_distance_m': landing,
             'landed_on_pad': landing <= PAD_RADIUS,
             'flight_time_s': (self.t_disarmed or time.time()) - self.t_armed if self.t_armed else None,

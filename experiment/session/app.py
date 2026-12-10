@@ -536,8 +536,9 @@ class SessionWindow(QMainWindow):
         lay.addWidget(self.flight_sub)
         c, cl = card()
         cl.addWidget(label(
-            '<b>Task.</b> Take off, fly through gates 1 to 8 in order, pass the slalom poles, '
-            'and land on the landing pad. Answer the radio and the alarms.<br><br>'
+            '<b>Task.</b> Take off, fly through gates 1 to 8 in order and pass the slalom poles. Then deliver '
+            'the load: land on the yellow DROP pad in the farm yard, wait until DELIVERED shows (3 s), take off '
+            'and land on the H pad. Answer the radio and the alarms.<br><br>'
             '<b>Keys.</b> T take off · L land · V first-person or chase view · '
             'Space acknowledge · F mark target · 1, 2, 3 altitude band (below 3 m, 3 to 5 m, above 5 m)<br><br>'
             '<b>Gamepad.</b> Options take off · Create land · Triangle view · Cross acknowledge · '
@@ -755,6 +756,8 @@ class SessionWindow(QMainWindow):
             f'Time: {s["flight_time_s"]:.0f} s' if s.get('flight_time_s') else 'Time: -',
             f'Mean distance from the route: {s["route_dev_mean_m"]:.1f} m' if s.get('route_dev_mean_m') else '',
             f'Impacts: {s["impacts"]}' + ('   · crashed' if s.get('crashed') else ''),
+            ('Delivery: done, ' + f'{s["delivery_offset_m"]:.1f} m from the drop pad centre'
+             if s.get('delivered') else 'Delivery: not done'),
             f'Landed on the pad: {"yes" if s.get("landed_on_pad") else "no"}',
             f'Radio and alarms answered: {s.get("distractions_success", 0)} of {s.get("distractions_presented", 0)}',
         ]

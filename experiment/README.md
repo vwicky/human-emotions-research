@@ -2,8 +2,8 @@
 
 | Path | Content |
 |---|---|
-| [sim/course.py](sim/course.py) | course geometry (gates, slalom, pads), variants a to d, levels easy, medium, hard |
-| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds |
+| [sim/course.py](sim/course.py) | course geometry (gates, slalom, delivery yard, pads), variants a to d, levels easy, medium, hard |
+| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, fields, farmhouses |
 | [sim/install.sh](sim/install.sh) | links the worlds and models into a PX4-Autopilot checkout |
 | [sim/director.py](sim/director.py) | wind and gusts on the drone, chase camera, target markers |
 | [flight/bridge.py](flight/bridge.py) | MAVLink link, gate tracking, error measures, flight recorder |

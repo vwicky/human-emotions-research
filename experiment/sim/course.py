@@ -1,6 +1,7 @@
 """Course definition shared by the world generator and the flight bridge.
 
-One base layout of gates and slalom poles is turned into four variants of equal length
+The route: start pad, gates 1 to 4, slalom, gates 5 to 8, delivery in a farm yard (land, wait
+3 s, take off), landing pad. One base layout is turned into four variants of equal length
 (as is, mirrored, turned by 180 degrees, turned and mirrored). Difficulty levels change
 the gate opening and the wind; the distraction schedule lives in the app.
 
@@ -24,6 +25,10 @@ BASE_GATES = [
 # Slalom poles between gates 4 and 5: the operator passes them on alternating sides.
 BASE_POLES = [(33.0, 38.0), (39.0, 44.0), (33.0, 50.0), (39.0, 56.0)]
 LANDING_PAD = (0.0, 44.0)
+# Delivery stop after gate 8: the centre of the drop pad in a farm yard open towards the route.
+DELIVERY = (-14.0, 52.0)
+DELIVERY_RADIUS = 4.0   # m: a landing this close to the drop pad counts as the delivery (yard size)
+DELIVERY_DWELL = 3.0    # s on the ground for the load to be set down
 
 VARIANTS = {          # (mirror y, turn by 180 degrees)
     'a': (False, False),
@@ -92,9 +97,26 @@ def landing_pad(variant):
     return _transform(*LANDING_PAD, mirror, turn)
 
 
+def delivery(variant):
+    mirror, turn = VARIANTS[variant]
+    return _transform(*DELIVERY, mirror, turn)
+
+
+def place(variant, x, y, yaw=0.0):
+    """An object of the base layout (position and heading) in a variant."""
+    mirror, turn = VARIANTS[variant]
+    x, y = _transform(x, y, mirror, turn)
+    if mirror:
+        yaw = -yaw
+    if turn:
+        yaw += math.pi
+    return x, y, yaw
+
+
 def route_length(variant):
-    """Length of the ideal route: start, gate centres, landing pad (horizontal, m)."""
-    pts = [(0.0, 0.0)] + [(g.x, g.y) for g in gates(variant)] + [landing_pad(variant)]
+    """Length of the ideal route: start, gate centres, delivery, landing pad (horizontal, m)."""
+    pts = ([(0.0, 0.0)] + [(g.x, g.y) for g in gates(variant)] + [delivery(variant)]
+           + [landing_pad(variant)])
     return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
 
 

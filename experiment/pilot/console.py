@@ -118,6 +118,8 @@ class Console:
         self.restart = False                    # the pilot asked to restart the flight (session only)
         self.noise = None                       # (start, end) of a video interference (D9)
         self._noise_tiles, self._noise_size = [], None
+        self._disarm_sent = 0.0
+        mav.request_interval(245, 5)            # EXTENDED_SYS_STATE (landed state) at 5 Hz
 
     def warn(self, text):
         self.warning = (text, time.time())
@@ -237,7 +239,8 @@ class Console:
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
         nxt = f.tracker.next_gate
-        self._text(f'GATE {nxt if nxt else "LAND"}', (w // 2, h - 52), anchor='midbottom', font=self.big)
+        target = f'GATE {nxt}' if nxt else ('DELIVERY  (farm yard)' if f.delivered_at is None else 'LAND  H')
+        self._text(target, (w // 2, h - 52), anchor='midbottom', font=self.big)
         self._text(f'passed {passed}   missed {missed}', (w // 2, h - 16), anchor='midbottom',
                    colour=BAD if missed else GOOD)
         if self.toast and now - self.toast[1] < 2.0:
@@ -331,6 +334,14 @@ class Console:
                 if s.mode == 'POSCTL' and s.armed:
                     self.distractions.begin(now)
                 self.flight.step(sticks, self.director.wind_state, self.view)
+                if self.flight.just_delivered:
+                    self.flight.just_delivered = False
+                    self.toast = ('LOAD DELIVERED - TAKE OFF (W / LEFT STICK UP)', now)
+                    if s.mode != 'POSCTL':
+                        self.mav.position_mode()    # after a landing in Land mode, back to manual flight
+                if self.flight.end_requested and s.armed and now - self._disarm_sent > 1:
+                    self.mav.disarm()               # the flight ends after landing (PX4's auto-disarm is off)
+                    self._disarm_sent = now
                 speed = math.hypot(s.velocity[0], s.velocity[1])
                 self.distractions.update(now, {
                     'x': round(float(s.position[0]), 2), 'y': round(float(s.position[1]), 2),

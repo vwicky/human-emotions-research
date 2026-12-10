@@ -189,3 +189,20 @@ Decided 10 Dec 2026, items marked open still wait for the author.
 4. B4. UBFC-rPPG part 2, 6 subjects (about 4.4 GB of the 10 GB dataset budget). The dataset folder holds an `Agreement.xlsx` with consent per subject: subjects 21 and 27 must not appear in any publication, several others did not agree to share. Chosen: subjects 1, 3, 4, 5, 8, 9, all with consent to share and to show their image. Downloaded by the author through the browser (Drive blocked automated downloads). The videos are uncompressed AVI, 640x480, about 29.5 fps, 46 to 68 s, 8.8 GB in total; they were repacked losslessly to FFV1 in MKV (2.3 GB), and every frame was compared with the original: 10 304 frames, 0 different. The ground truth has one PPG and HR sample per frame; mean HR per subject 98 to 112 bpm. OpenCV 5.1 on Python 3.14 crashes on these files (SIGBUS); OpenCV 4.14 reads them, so the project pins OpenCV below 5.
 5. B5. No reference hardware (no oximeter, no band). The only possible reference is a phone finger app (item 1).
 6. B6. No merged indicator. Signals stay separate, grouped by input source: the webcam gives pose, face landmarks, emotions, fatigue signs and pulse; the gamepad gives its own input streams. Pulse is one webcam signal among the others and carries a quality mark; readings below the gate are left out.
+
+## 10. Pulse pipeline check on UBFC-rPPG (10 Dec 2026)
+
+`research/src/opstate/extract/rppg.py` and `ubfc.py`. MediaPipe face mesh, skin regions forehead and both cheeks (area-weighted mean colour), resampled to 30 Hz, 10 s windows every 1 s, band 0.7 to 3.0 Hz, periodogram peak. 6 subjects, 291 windows, against the oximeter heart rate of the same window:
+
+| Method | MAE, bpm | RMSE | within 5 bpm | median SNR, dB |
+|---|---|---|---|---|
+| POS | 4.68 | 7.17 | 69.4 % | 3.47 |
+| CHROM | 4.81 | 7.26 | 67.0 % | 1.73 |
+| LGI | 4.89 | 7.46 | 66.7 % | 2.53 |
+| OMIT | 4.89 | 7.46 | 66.7 % | 2.53 |
+| ICA | 7.40 | 14.22 | 65.3 % | 0.06 |
+| GREEN | 8.65 | 14.74 | 59.8 % | -1.40 |
+
+POS on the forehead alone 4.87, on the cheeks alone 4.89 bpm. In the range the survey found for single 10 s windows (5 to 8 bpm in ordinary rooms, 1 to 4 at best), so the implementation is sound. LGI and OMIT coincide because after temporal normalisation both remove almost the same colour direction (as in the pyVHR reference code). All windows with their quality indices are in `research/results/pulse/ubfc_windows.csv` for the quality-gate study (B1).
+
+First session-like recording (the author at the MacBook Pro camera, 5.6 min, test of the session window): median POS SNR -1.3 dB against 3.5 dB on UBFC, forehead and cheeks disagree by a median of 11 bpm, 23 to 28 % of the windows above 0 dB. The pulse from the work's own camera and room is weaker than on UBFC; the quality gate will decide how much of it is usable.

@@ -211,3 +211,7 @@ Findings:
 3. mini-Xception is the best trade-off: second on both other-condition sets, 0.28 MB, 0.38 ms, ECE 0.056.
 4. Among the classical families, geometry is the most robust off FER (41 % front KDEF, 31 to 32 % half profiles), and the only one whose accuracy holds on half profiles; HOG and LBP depend on FER's framing and grey 48 px look.
 5. The RBF kernel adds 7 to 13 points on FER+ over the linear one for HOG and LBP (the literature reported about 1 point), at 1 000 times the size (support vectors) and 50 to 100 times the latency.
+
+## 9. Session extraction (10 Dec 2026)
+
+ViT and mini-Xception both run on the session videos (author's choice, 10 Dec 2026): the ViT is the most accurate on webcam-like faces, mini-Xception the candidate for a live app; running both shows on own sessions whether the small model is enough. Pipeline: `research/src/opstate/extract/session.py` (MediaPipe face mesh and upper body, emotions at 5 per second on the same 1.2 face crops as the comparison, pulse, fatigue and strain signals; about a third of the video's length on this Mac). Two fixes after the first test recording: blinks are detected as short peaks of the eyeBlink score (a fixed 0.5 threshold missed most blinks, the score's 99th percentile was 0.52), and eye closure for PERCLOS is relative to the person's own score range; body motion uses the shoulders only (the hands are out of the laptop camera's view, visibility about 0.1). Result on the test recording: 3 to 5 blinks per minute during flights, about 300 ms each.

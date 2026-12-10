@@ -11,6 +11,10 @@ Python package `opstate` (environment: `uv sync` in this folder) for the method 
 | `opstate.compare.faces` | KDEF and RAVDESS test sets as MediaPipe face crops |
 | `opstate.compare.classical` | four classical feature families with linear and RBF SVMs |
 | `opstate.compare.evaluate` | the comparison: `ready`, `classical`, `latency`, `report` stages |
+| `opstate.extract.face` | MediaPipe face (mesh, blendshapes, head pose, skin regions) and upper-body tracking |
+| `opstate.extract.rppg` | pulse methods GREEN, ICA, CHROM, POS, LGI, OMIT with SNR and peak-ratio quality indices |
+| `opstate.extract.ubfc` | check of the pulse pipeline on UBFC-rPPG (windows kept for the quality-gate study) |
+| `opstate.extract.session` | extraction of all webcam signals from a session video, per frame, per second and per segment |
 | `opstate.train`, `opstate.models` | training of own models (kept as a possible extension; not used, decision A6 in notes/05) |
 
 Data (`data/`, not in git): `data/raw` holds the datasets (FER2013 + FER+ labels, KDEF, RAVDESS, UBFC-rPPG), `data/models` the downloaded and converted models, `data/processed` caches and fitted classifiers.
@@ -24,3 +28,9 @@ Run the expression comparison:
     uv run python -m opstate.compare.evaluate report       # results/compare/summary.md
 
 Results: `results/compare/` (one JSON per method with all metrics and confusion matrices, the scores per test sample, `summary.md`).
+
+Extract the webcam signals of a participant's sessions (about a third of the video's length):
+
+    uv run python -m opstate.extract.session ../recordings/P00
+
+Output per session video in `recordings/<participant>/extract/<video>/`: `frames.parquet`, `mesh.npy`, `pose.parquet`, `emotions.parquet` (ViT and mini-Xception), `pulse.parquet`, `signals.parquet`, `segments.csv` (see the module docstring).

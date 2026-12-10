@@ -4,6 +4,8 @@
 |---|---|
 | [sim/course.py](sim/course.py) | course geometry (gates, slalom, delivery yard, pads), variants a to d, levels easy, medium, hard |
 | [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, fields, farmhouses |
+| [sim/meshes.py](sim/meshes.py) | generated meshes (ground, gable buildings, silos, bales, fences) with textures repeated at real size |
+| [sim/fetch_textures.py](sim/fetch_textures.py) | downloads the photo materials of the scenery (ambientCG, CC0) |
 | [sim/install.sh](sim/install.sh) | links the worlds and models into a PX4-Autopilot checkout |
 | [sim/director.py](sim/director.py) | wind and gusts on the drone, chase camera, target markers |
 | [flight/bridge.py](flight/bridge.py) | MAVLink link, gate tracking, error measures, flight recorder |
@@ -21,7 +23,7 @@
 ## Setup
 
 1. PX4-Autopilot with the macOS simulation tools (see notes/08-uav-case.md, "PX4 setup log").
-2. `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
+2. `uv run experiment/sim/fetch_textures.py` (CC0 photo materials from ambientCG, 32 MB, not in git), then `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
 3. Environment with the Gazebo Python bindings of the PX4 setup:
    `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`
    and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy pyside6-essentials "opencv-python<5" pyobjc-framework-AVFoundation`.

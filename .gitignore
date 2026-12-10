@@ -46,3 +46,6 @@ report/**/*.log
 # training runs and exported models of the research toolkit
 research/runs/
 research/exports/
+
+# photo materials of the course worlds, fetched by experiment/sim/fetch_textures.py (CC0, ambientCG)
+experiment/sim/models/course_assets/textures/acg/

@@ -79,13 +79,35 @@ class Distraction:
     answers_to: tuple = ()               # input actions this distraction takes
     deadline: float = 10.0               # s from onset for a timely response
     give_up: float = 20.0                # s from onset after which it counts as missed
+    penalty_at: float | None = None      # s from onset: the consequence fires if there is no answer by then
+    penalized: bool = False              # the consequence has fired
 
     def start(self, ctx):
         self.issued = self.onset = ctx.now
 
     def update(self, ctx):
+        self._check_penalty(ctx)
         if self.onset is not None and ctx.now - self.onset > self.give_up:
             self.finish(ctx, 'missed')
+
+    # -- consequences in the flight (decided 10 Dec 2026): an unanswered or wrongly answered
+    #    distraction has an effect on the flight, so ignoring it is not free
+    def consequence(self, ctx):
+        pass
+
+    def _check_penalty(self, ctx):
+        if (self.penalty_at is not None and self.onset is not None and not self.done
+                and ctx.now - self.onset > self.penalty_at):
+            self._penalize(ctx)
+
+    def _penalize(self, ctx):
+        if self.penalized or ctx.ending:
+            return
+        what = self.consequence(ctx)
+        if what is None:                    # this case has no consequence
+            return
+        self.penalized = True
+        ctx.log('consequence', index=self.index, kind=self.kind, effect=what)
 
     def respond(self, ctx, action):
         """Return True if the action was taken by this distraction."""
@@ -95,6 +117,8 @@ class Distraction:
         self.outcome, self.response_value, self.done = outcome, value, True
         if outcome in ('success', 'wrong', 'late') and self.response_time is None and self.onset:
             self.response_time = ctx.now - self.onset
+        if outcome in ('missed', 'wrong'):
+            self._penalize(ctx)
 
     def timed(self, ctx):
         return 'success' if ctx.now - self.onset <= self.deadline else 'late'
@@ -105,7 +129,8 @@ class Distraction:
             'required': self.required, 'planned_offset_s': round(self.planned, 2),
             'issued': self.issued, 'onset': self.onset,
             'response_time_s': None if self.response_time is None else round(self.response_time, 3),
-            'response_value': self.response_value, 'outcome': self.outcome, **self.state_at_onset,
+            'response_value': self.response_value, 'outcome': self.outcome, 'consequence': self.penalized,
+            **self.state_at_onset,
         }
 
 
@@ -114,7 +139,11 @@ class LowBattery(Distraction):
 
     def __init__(self, **kw):
         super().__init__(kind='D1', prompt='PX4 low battery warning', required='ack',
-                         answers_to=('ack',), **kw)
+                         answers_to=('ack',), penalty_at=10.0, **kw)
+
+    def consequence(self, ctx):
+        ctx.forced_descent(4.0)
+        return 'forced descent 4 s'
 
     def start(self, ctx):
         self.issued = ctx.now
@@ -144,7 +173,13 @@ class AltitudeReport(Distraction):
     def __init__(self, **kw):
         super().__init__(kind='D2', prompt=f'{CALLSIGN}, Control. Report altitude.',
                          required='band key 1 (<3 m), 2 (3-5 m), 3 (>5 m)',
-                         answers_to=('band1', 'band2', 'band3'), deadline=12.0, **kw)
+                         answers_to=('band1', 'band2', 'band3'), deadline=12.0, penalty_at=12.0, **kw)
+
+    def consequence(self, ctx):
+        why = 'Altitude does not match.' if self.outcome == 'wrong' else 'No reply.'
+        ctx.radio.call(f'{CALLSIGN}, Control. {why} Hold position.')
+        ctx.hold(5.0, 'CONTROL HOLD')
+        return 'control hold 5 s'
 
     def start(self, ctx):
         super().start(ctx)
@@ -178,6 +213,7 @@ class _HoldTask(Distraction):
         ctx.radio.call(self.prompt)
 
     def update(self, ctx):
+        self._check_penalty(ctx)
         if self.condition(ctx):
             if self._since is None:
                 self._since = ctx.now
@@ -218,8 +254,13 @@ class Hold(_HoldTask):
 
     def __init__(self, **kw):
         super().__init__(kind='D4', prompt=f'{CALLSIGN}, Control. Hold position.',
-                         required='speed < 0.5 m/s, held 5 s', deadline=4.0, give_up=20.0, **kw)
+                         required='speed < 0.5 m/s, held 5 s', deadline=4.0, give_up=20.0, penalty_at=9.0, **kw)
         self.clear_text = f'{CALLSIGN}, resume own navigation.'
+
+    def consequence(self, ctx):
+        ctx.radio.call(f'{CALLSIGN}, Control. I say again, hold position.')
+        ctx.hold(5.0, 'CONTROL HOLD')
+        return 'control hold 5 s'
 
     def condition(self, ctx):
         v = ctx.mav.state.velocity
@@ -251,6 +292,11 @@ class SkipGate(Distraction):
             passed = any(e.gate == self.gate and e.result == 'passed' for e in ctx.tracker.events)
             self.finish(ctx, 'wrong' if passed else 'success', 'passed' if passed else 'skipped')
 
+    def consequence(self, ctx):
+        ctx.radio.call(f'{CALLSIGN}, Control. Gate {self.gate} was closed. Hold position.')
+        ctx.hold(5.0, 'CONTROL HOLD')
+        return 'control hold 5 s'
+
     def close(self, ctx):
         """The flight ended before the gate was reached: not an error of the operator."""
         if not self.done:
@@ -262,9 +308,17 @@ class Target(Distraction):
     visible = 6.0
     grace = 1.0
 
-    def __init__(self, **kw):
-        super().__init__(kind='D6', prompt='target marker ahead', required='spot while visible',
-                         answers_to=('spot',), deadline=7.0, give_up=7.0, **kw)
+    def __init__(self, retry=False, **kw):
+        super().__init__(kind='D6', prompt='target marker ahead' + (' (again)' if retry else ''),
+                         required='spot while visible', answers_to=('spot',), deadline=7.0, give_up=7.0, **kw)
+        self.retry = retry
+
+    def consequence(self, ctx):
+        if self.retry:
+            return None                     # a target shown again is not shown a third time
+        ctx.radio.call(f'{CALLSIGN}, Control. Target missed. Look again.')
+        ctx.retask('D6', 8.0)
+        return 'target again in 8 s'
 
     def start(self, ctx):
         self.issued = ctx.now
@@ -295,7 +349,11 @@ class LinkAlarm(Distraction):
 
     def __init__(self, **kw):
         super().__init__(kind='D8', prompt='link quality alarm', required='ack',
-                         answers_to=('ack',), **kw)
+                         answers_to=('ack',), penalty_at=10.0, **kw)
+
+    def consequence(self, ctx):
+        ctx.video_lost(3.0)
+        return 'video lost 3 s'
 
     def start(self, ctx):
         super().start(ctx)
@@ -335,6 +393,10 @@ class Interference(Distraction):
         self.finish(ctx, 'success', 'ack during' if ctx.now - self.onset < self.duration else 'ack')
         return True
 
+    def consequence(self, ctx):
+        ctx.video_lost(3.0)
+        return 'video lost 3 s'
+
 
 FACTORY = {'D1': LowBattery, 'D2': AltitudeReport, 'D3': Airspace, 'D4': Hold,
            'D5': SkipGate, 'D6': Target, 'D8': LinkAlarm, 'D9': Interference}
@@ -350,6 +412,12 @@ class Context:
     link: object
     warn: object
     interference: object = None          # interference(duration): static and blur over the video
+    hold: object = None                  # hold(seconds, reason): the pilot's sticks are locked, the drone hovers
+    video_lost: object = None            # video_lost(seconds): no picture
+    forced_descent: object = None        # forced_descent(seconds): Land mode for a while (stops above 1.5 m)
+    retask: object = None                # retask(kind, delay): set by the manager
+    log: object = None                   # log(event, **data): set by the manager
+    ending: bool = False                 # the flight is over: no more consequences
     now: float = 0.0
 
 
@@ -364,6 +432,8 @@ class DistractionManager:
         self.active, self.finished = [], []
         self.t0 = None
         self.false_responses = []
+        self.count = len(self.pending)
+        ctx.retask, ctx.log = self._retask, recorder.event
         recorder.event('distraction_plan', plan=[(round(d.planned, 1), d.kind) for d in self.pending])
 
     def begin(self, now):
@@ -395,6 +465,15 @@ class DistractionManager:
                 self.active.remove(d)
                 self._close(d)
 
+    def _retask(self, kind, delay):
+        """A consequence that adds one more distraction of a kind (a target shown again)."""
+        self.count += 1
+        offset = self.ctx.now - self.t0 + delay
+        d = Target(planned=offset, index=self.count, retry=True) if kind == 'D6' else FACTORY[kind](planned=offset, index=self.count)
+        self.pending.append(d)
+        self.pending.sort(key=lambda x: x.planned)
+        self.recorder.event('distraction_added', index=d.index, kind=kind, planned_offset_s=round(offset, 2))
+
     def respond(self, now, action):
         self.ctx.now = now
         for d in self.active:                           # oldest first
@@ -410,6 +489,7 @@ class DistractionManager:
 
     def end(self, now):
         self.ctx.now = now
+        self.ctx.ending = True
         for d in self.active:
             if isinstance(d, SkipGate):
                 d.close(self.ctx)
@@ -431,6 +511,7 @@ class DistractionManager:
             **{f'distractions_{k}': v for k, v in count.items()},
             'distraction_response_mean_s': float(sum(times) / len(times)) if times else None,
             'false_responses': len(self.false_responses),
+            'consequences': sum(d.penalized for d in self.finished),
             'skipped_gates_instructed': [d.gate for d in presented if d.kind == 'D5' and d.outcome == 'success'],
         }
 

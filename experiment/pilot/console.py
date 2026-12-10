@@ -24,6 +24,7 @@ from gz.transport13 import Node
 from sim.director import CHASE_TOPIC
 
 SEND_HZ = 50
+FORCED_DESCENT_FLOOR = 1.5   # m; a forced descent stops above this height, so it never lands the drone
 RAMP = 2.5              # keyboard stick ramp, units per second
 DEADZONE = 0.06
 FG = (235, 238, 242)
@@ -118,6 +119,9 @@ class Console:
         self._restart_at = 0.0
         self.restart = False                    # the pilot asked to restart the flight (session only)
         self.noise = None                       # (start, end) of a video interference (D9)
+        self.hold_until, self.hold_reason = 0.0, ''   # consequence: sticks locked, the drone hovers
+        self.lost_until = 0.0                   # consequence: no picture
+        self.descent_until = None               # consequence: forced descent in Land mode
         self._noise_tiles, self._noise_size = [], None
         self._disarm_sent = 0.0
         mav.request_interval(245, 5)            # EXTENDED_SYS_STATE (landed state) at 5 Hz
@@ -132,6 +136,18 @@ class Console:
     def interference(self, duration):
         now = time.time()
         self.noise = (now, now + duration)
+
+    # -- consequences of unanswered distractions
+    def hold(self, seconds, reason):
+        self.hold_until, self.hold_reason = time.time() + seconds, reason
+
+    def video_lost(self, seconds):
+        self.lost_until = time.time() + seconds
+
+    def forced_descent(self, seconds):
+        if self.mav.state.position[2] > FORCED_DESCENT_FLOOR:
+            self.mav.land()
+            self.descent_until = time.time() + seconds
 
     def ask_restart(self):
         """Restart needs a second press within 2 s; the session window then starts the flight again."""
@@ -176,6 +192,9 @@ class Console:
                 self._video = None
             self._video_key = key
         self.screen.fill((14, 16, 20))
+        if time.time() < self.lost_until:               # consequence: the link is gone, no picture
+            self._text('NO VIDEO - LINK LOST', (w // 2, h // 2), anchor='center', font=self.big, colour=BAD)
+            return
         if self._video is None:
             self._text('waiting for camera ...', (w // 2, h // 2), anchor='center')
             return
@@ -253,6 +272,10 @@ class Console:
         s, f = self.mav.state, self.flight
         if f.sim_error:
             return 'SIMULATOR ERROR', BAD
+        if self.descent_until is not None:
+            return 'BATTERY CRITICAL - FORCED DESCENT', BAD
+        if now < self.hold_until:
+            return f'{self.hold_reason} - STICKS LOCKED ({self.hold_until - now:.0f} s)', (200, 90, 40)
         if 0 <= s.battery <= 15:
             return 'LOW BATTERY', BAD
         left = f.yard_time_left
@@ -411,11 +434,15 @@ class Console:
 
             now = time.time()
             self.mav.poll()
-            sticks = self.sticks.update(dt)
-            self.mav.sticks(*sticks)
+            sticks = self.sticks.update(dt)             # the pilot's input, always logged
+            locked = now < self.hold_until or self.descent_until is not None
+            self.mav.sticks(*((0.0, 0.0, 0.0, 0.0) if locked else sticks))
             s = self.mav.state
+            if self.descent_until is not None and (now > self.descent_until or s.position[2] < FORCED_DESCENT_FLOOR):
+                self.descent_until = None
+                self.mav.position_mode()                # control returns to the pilot
             if summary is None:
-                if s.mode == 'LOITER' and s.armed and self.flight.t_armed:
+                if s.mode == 'LOITER' and s.armed and self.flight.t_armed and self.descent_until is None:
                     self.mav.position_mode()        # after the automatic takeoff, hand over to the pilot
                 if s.mode == 'POSCTL' and s.armed:
                     self.distractions.begin(now)

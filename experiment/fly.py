@@ -80,7 +80,9 @@ def main():
     link = LinkIndicator(radio.beep)
     console = None
     ctx = Context(mav=mav, tracker=flight.tracker, director=director, radio=radio, link=link,
-                  warn=lambda text: console.warn(text), interference=lambda d: console.interference(d))
+                  warn=lambda text: console.warn(text), interference=lambda d: console.interference(d),
+                  hold=lambda sec, why: console.hold(sec, why), video_lost=lambda sec: console.video_lost(sec),
+                  forced_descent=lambda sec: console.forced_descent(sec))
     distractions = DistractionManager(args.level, args.flight, np.random.default_rng(seed + 1), ctx, recorder)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else

@@ -40,6 +40,22 @@ Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 o
 
 The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2, D8 and D9, flight 3 D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
 
+## 3a. Consequences in the flight
+
+Decided 10 Dec 2026 by the author after free flights in which distractions were simply ignored: an unanswered (or wrongly answered) distraction has an effect on the flight, as it would in a real operation. The miss is still recorded as the outcome; the consequence is logged as its own `consequence` event and counted in the flight summary (`consequences`).
+
+| Distraction | Trigger | Consequence |
+|---|---|---|
+| D1 low battery | not acknowledged within 10 s | forced descent: Land mode for 4 s (stops above 1.5 m, never lands the drone), banner BATTERY CRITICAL |
+| D2 altitude report | no answer within 12 s, or a wrong band | Control: "No reply (or: altitude does not match). Hold position."; control hold: the pilot's sticks are locked for 5 s, the drone hovers |
+| D4 hold position | not holding 9 s after the call | Control: "I say again, hold position."; control hold 5 s |
+| D5 skip gate | the closed gate is flown through | Control: "Gate N was closed. Hold position."; control hold 5 s |
+| D6 target | not marked while visible | Control: "Target missed. Look again."; the target is shown once more 8 s later |
+| D8 link alarm | not acknowledged within 10 s | link lost: no picture for 3 s |
+| D9 video interference | not reported within 5 s after the picture returns | link lost: no picture for 3 s |
+
+The pilot's own stick input is logged during a control hold, so the attempts to move are visible in the data.
+
 ## 4. What is logged per event
 
 Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned offset, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.
@@ -75,3 +91,4 @@ Code: [pilot/distractions.py](../pilot/distractions.py) (schedule, types, scorin
 4. Distractions are tied to the difficulty level (schedule in section 3), not a separate factor.
 5. Added later the same day at the author's request: D9 video interference, at random times, reported by the pilot with the acknowledge key (not tied to the link alarm).
 6. D3 (airspace advisory) dropped the same evening by the author after flying it: ignoring the call had no effect on the flight, so it was a call to ignore rather than a task. Its code stays for reference; it is no longer scheduled.
+7. Consequences in the flight for unanswered distractions (section 3a), decided by the author after free flights.

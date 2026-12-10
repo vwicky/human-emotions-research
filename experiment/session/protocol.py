@@ -198,7 +198,7 @@ class Participant:
                         'landing_distance_m', 'landed_on_pad',
                         'distractions_presented', 'distractions_success', 'distractions_wrong',
                         'distractions_late', 'distractions_missed', 'distractions_unresolved',
-                        'distraction_response_mean_s', 'false_responses', 'wind_direction_rad'):
+                        'distraction_response_mean_s', 'false_responses', 'consequences', 'wind_direction_rad'):
                 row[key] = summary.get(key)
             row['stress'] = ratings['stress']
             for key, *_ in TLX:

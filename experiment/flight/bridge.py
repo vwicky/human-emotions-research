@@ -26,6 +26,9 @@ YARD_GRACE = 30.0       # s more allowed on the ground in the yard after the del
 ON_GROUND = mavutil.mavlink.MAV_LANDED_STATE_ON_GROUND
 SIM_ERROR_SPEED = 60.0  # m/s; a multirotor of this size cannot move faster: the physics has failed
 SIM_ERROR_DEPTH = -1.0  # m; below the ground the physics has failed too
+UPSET_TILT = 70.0       # deg; beyond this the drone is out of control (an upset)
+RECOVERED_TILT = 30.0   # deg; back under this the upset counts as recovered
+CRASH_TILT = 45.0       # deg; a flight that ends tilted more than this ended on its side or back (a crash)
 
 
 # ---------------------------------------------------------------- MAVLink
@@ -254,6 +257,9 @@ class Flight:
         self._last_impact = 0.0
         self.deviation, self.rates = [], []
         self.max_tilt = 0.0
+        self.tilt = 0.0                         # latest tilt while armed, deg
+        self.upsets = 0                         # recovered upsets
+        self._in_upset = False
         self.drop = np.array(course.delivery(variant))
         self.delivered_at = self.delivery_offset = None
         self.just_delivered = False             # read and cleared by the console
@@ -286,9 +292,10 @@ class Flight:
             dev = distance_to_route(s.position, self.route)
             self.deviation.append(dev)
             self.rates.append(s.rates)
-            self.max_tilt = max(self.max_tilt, math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))))
             for e in self.tracker.update(now, s.position):
                 self.recorder.event('gate', **asdict(e))
+        if s.armed:
+            self._track_tilt(math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))))
         if s.armed and abs(s.accel - GRAVITY) > IMPACT_ACCEL and now - self._last_impact > 1.0:
             self.impacts += 1
             self._last_impact = now
@@ -338,6 +345,18 @@ class Flight:
             self.end_requested = True
             self.recorder.event('landed_end', x=float(s.position[0]), y=float(s.position[1]))
 
+    def _track_tilt(self, tilt):
+        """Upsets: tilt beyond 70 degrees; recovered when back under 30 degrees."""
+        self.tilt = tilt
+        self.max_tilt = max(self.max_tilt, tilt)
+        if not self._in_upset and tilt > UPSET_TILT:
+            self._in_upset = True
+            self.recorder.event('upset', tilt=tilt)
+        elif self._in_upset and tilt < RECOVERED_TILT:
+            self._in_upset = False
+            self.upsets += 1
+            self.recorder.event('upset_recovered', tilt=tilt)
+
     @property
     def yard_time_left(self):
         """Seconds left to take off from the yard after the delivery (None when not waiting there)."""
@@ -368,7 +387,10 @@ class Flight:
             'jiggle_rate_rms_deg_s': float(np.degrees(np.sqrt(np.mean(rates[:, :2] ** 2)))),
             'max_tilt_deg': self.max_tilt,
             'impacts': self.impacts,
-            'crashed': self.max_tilt > 70,
+            'upsets': self.upsets,
+            # a crash: the flight ended with the drone on its side or back, or the physics failed
+            'crashed': self.sim_error or (self.t_armed is not None and self.tilt > CRASH_TILT),
+            'final_tilt_deg': self.tilt,
             'delivered': self.delivered_at is not None,
             'delivery_offset_m': self.delivery_offset,
             'delivery_time_s': self.delivered_at - self.t_armed if self.delivered_at and self.t_armed else None,

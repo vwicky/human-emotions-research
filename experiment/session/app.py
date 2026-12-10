@@ -762,7 +762,7 @@ class SessionWindow(QMainWindow):
             + (f' ({skipped} skipped on instruction)' if skipped else ''),
             f'Time: {s["flight_time_s"]:.0f} s' if s.get('flight_time_s') else 'Time: -',
             f'Mean distance from the route: {s["route_dev_mean_m"]:.1f} m' if s.get('route_dev_mean_m') else '',
-            f'Impacts: {s["impacts"]}' + ('   · crashed' if s.get('crashed') else ''),
+            f'Impacts: {s["impacts"]}   Upsets (recovered): {s.get("upsets", 0)}' + ('   · crashed' if s.get('crashed') else ''),
             ('Delivery: done, ' + f'{s["delivery_offset_m"]:.1f} m from the drop pad centre'
              if s.get('delivered') else 'Delivery: not done'),
             f'Landed on the pad: {"yes" if s.get("landed_on_pad") else "no"}',

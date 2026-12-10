@@ -89,6 +89,10 @@ Questions of the author after flying: a restart button, why QGroundControl shows
 4. Scene: own low-poly farm models (barn, silo, hay bales, fences, crop field) and one delivery stop in every course variant (land in the farm yard, wait 3 s, take off and continue), equal in length and difficulty; the frame rate is measured after the change.
 5. D9 video interference: random, reported with the acknowledge key, separate from the link alarm (details in experiment/distractions/README.md).
 
+## Decision on crash measures (10 Dec 2026)
+
+"Crashed" was any tilt above 70 degrees, which marked flights as crashed where the drone recovered and flew on. Split by the author into two measures: upsets (episodes with tilt above 70 degrees that recover to under 30 degrees, counted) and crash (the flight ends with the drone tilted more than 45 degrees, on its side or back, or the physics failed). The final tilt is stored with the flight.
+
 ## PX4 setup log
 
 - 10 Dec 2026. This Mac: Apple M5 Max, 48 GB, macOS 27.2, Python 3.14 (all needed libraries have wheels for it). PX4 docs: macOS (Apple Silicon) is a supported development environment with Gazebo Harmonic installed by `Tools/setup/macos.sh --sim-tools` through pixi (conda-forge); jMAVSim is no longer listed; SIH is a headless alternative. Difficulty candidate: the Gazebo `windy` world (`make px4_sitl gz_x500_windy`) or own worlds with set wind.

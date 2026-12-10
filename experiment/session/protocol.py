@@ -194,7 +194,7 @@ class Participant:
                    'restarts': len(restarted), 'crashed_before_restart': crashed_before}
             for key in ('ended_by', 'flight_time_s', 'gates_passed', 'gates_missed', 'gate_errors',
                         'mean_gate_offset_m', 'route_dev_mean_m', 'route_dev_max_m', 'jiggle_rate_rms_deg_s',
-                        'max_tilt_deg', 'impacts', 'crashed', 'delivered', 'delivery_offset_m', 'delivery_time_s',
+                        'max_tilt_deg', 'impacts', 'upsets', 'crashed', 'delivered', 'delivery_offset_m', 'delivery_time_s',
                         'landing_distance_m', 'landed_on_pad',
                         'distractions_presented', 'distractions_success', 'distractions_wrong',
                         'distractions_late', 'distractions_missed', 'distractions_unresolved',

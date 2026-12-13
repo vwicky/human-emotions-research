@@ -95,6 +95,14 @@ BRIEFINGS = {
         'As soon as you see it, press {spot}. You do not have to fly to it.',
         'A ball you miss is shown once more a few seconds later.',
         'When the screen says DRILL COMPLETE, land with {land_long}.']),
+    'free': ('FREE FLIGHT', [
+        'Fly as you like: no task, no radio calls, no alarms. The flight is recorded like the others.',
+        'Take off with {takeoff}. The drone climbs by itself to about 2.5 m, then you have control.',
+        '{climb}: up and down to climb and descend, left and right to turn the drone.',
+        '{fly}: forward, back and sideways. Let go of the sticks and the drone stops and hovers.',
+        '{view} switches between the drone camera and a view from behind.',
+        'Try the gates, the barn and the alley if you like. Land with {land_long}; the flight ends 3 s after '
+        'the landing. After a crash: {restart}.']),
     'practice': ('PRACTICE FLIGHT', [
         'A full flight: gates 1 to 12 in order. Gate 4 is inside the barn (in through one door, out through '
         'the other), gate 9 is in the alley between two sheds.',
@@ -127,6 +135,8 @@ REMINDERS = {
 
 def plan(level, phase, stage, rng, route_m):
     """Points of the route (m from the start), types and hint flags of the events of one flight."""
+    if phase == 'free':
+        return []                           # a free flight: no events at all
     if phase == 'drill':
         return [(float(at), kind, hint) for at, kind, hint in DRILLS[stage]]
     lo, hi, pool, gap = SCHEDULE[level]

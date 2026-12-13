@@ -11,7 +11,7 @@ Output in recordings/<participant>/extract/<video name>/:
 - emotions.parquet  5 per second: ViT and mini-Xception probabilities (7 classes)
 - pulse.parquet     every second: heart rate of 6 methods over 10 s windows with quality indices
 - signals.parquet   every second: blinks, eye closure, yawns, strain, head and body motion,
-                    emotions, pulse
+                    gaze direction, emotions, pulse
 - pulse15.parquet   every second: POS over 15 s windows, for the pulse per segment
 - segments.csv      the signals per rest, flight and rating segment of the session; pulse as the
                     median of the 15 s windows that pass the quality gate, only when enough pass
@@ -196,6 +196,16 @@ def signals(out: Path) -> pd.DataFrame:
     for axis in ("pitch", "yaw", "roll"):
         if axis not in frames:
             frames[axis] = np.nan
+    # Gaze direction of the eyes inside the head, from the eye-look scores of both eyes: unitless,
+    # about -1 to 1, not degrees. gaze_h is positive towards the person's left, gaze_v upwards.
+    # Where the person looks on the screen also depends on the head pose, which is kept separately.
+    if all(f"eyeLook{d}{e}" in frames for d in ("In", "Out", "Up", "Down") for e in ("Left", "Right")):
+        frames["gaze_h"] = (frames.eyeLookOutLeft - frames.eyeLookInLeft
+                            + frames.eyeLookInRight - frames.eyeLookOutRight) / 2
+        frames["gaze_v"] = (frames.eyeLookUpLeft - frames.eyeLookDownLeft
+                            + frames.eyeLookUpRight - frames.eyeLookDownRight) / 2
+    else:
+        frames["gaze_h"] = frames["gaze_v"] = np.nan
     dt = frames.t.diff()
     turn = np.sqrt(frames.pitch.diff() ** 2 + frames.yaw.diff() ** 2 + frames.roll.diff() ** 2)
     frames["head_speed"] = (turn / dt).where(dt < 0.2)            # deg/s, only across short gaps
@@ -213,6 +223,10 @@ def signals(out: Path) -> pd.DataFrame:
         "head_distance": -g.tz.mean() if "tz" in frames else np.nan,   # MediaPipe face model units (about cm)
         "head_pitch": g.pitch.mean(),
         "head_yaw": g.yaw.mean(),
+        "gaze_h": g.gaze_h.mean(),
+        "gaze_v": g.gaze_v.mean(),
+        # how much the gaze moves inside the second (scanning against staring)
+        "gaze_dispersion": np.sqrt(g.gaze_h.var() + g.gaze_v.var()),
     })
     sig["perclos_60s"] = sig.eyes_closed.rolling(60, min_periods=30).mean()
 

@@ -46,7 +46,7 @@ def main():
     ap.add_argument('--folder', default=None, help='exact result folder (set by the session window)')
     ap.add_argument('--phase', choices=['drill', 'practice', 'measured', 'free'], default='measured',
                     help='drill: one group of events with hints; practice: a full flight with feedback after '
-                         'errors; measured: no coaching')
+                         'errors; measured: no coaching; free: no task and no events')
     ap.add_argument('--stage', type=int, default=None, help='number of the drill or practice flight, 1 to 4')
     ap.add_argument('--triplet', type=int, default=None, help='triplet number of a measured flight')
     ap.add_argument('--session', action='store_true', help='session mode: no scores shown, closes after landing')
@@ -96,7 +96,8 @@ def main():
                       title=f'Pilot console - flight {args.flight}' if args.session else
                       f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
                       session=args.session, drill=drill,
-                      briefing=drill or ('practice' if args.phase == 'practice' else None))
+                      briefing=drill or (args.phase if args.phase in ('practice', 'free') else None),
+                      free=args.phase == 'free')
 
     result = {}
 

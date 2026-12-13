@@ -475,6 +475,9 @@ class DistractionManager:
         self.recorder.event('distraction_added', index=d.index, kind=kind, planned_offset_s=round(offset, 2))
 
     def respond(self, now, action):
+        if self.t0 is None:                             # before the hand-over: the pilot tries the buttons
+            self.recorder.event('button_test', action=action)
+            return None
         self.ctx.now = now
         for d in self.active:                           # oldest first
             if not d.done and action in d.answers_to and d.respond(self.ctx, action):

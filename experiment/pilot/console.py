@@ -320,8 +320,8 @@ class Console:
             return 'BATTERY CRITICAL - FORCED DESCENT', BAD
         if now < self.hold_until:
             return f'{self.hold_reason} - STICKS LOCKED ({self.hold_until - now:.0f} s)', (200, 90, 40)
-        if 0 <= s.battery <= 15:
-            return 'LOW BATTERY', BAD
+        if 0 <= s.battery <= 15 and any(d.kind == 'D1' for d in self.distractions.active):
+            return 'LOW BATTERY', BAD       # until it is acknowledged; the BAT readout stays red afterwards
         left = f.yard_time_left
         if left is not None:
             return f'LOAD DELIVERED - TAKE OFF: W or T  ({left:.0f} s)', (40, 150, 80)

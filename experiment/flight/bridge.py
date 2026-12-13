@@ -112,6 +112,33 @@ class MavLink:
                                 mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
                                 message_id, 1e6 / hz, 0, 0, 0, 0, 0)
 
+    def upload_plan(self, variant, timeout=6.0):
+        """Store the course in PX4 as a mission plan, so the ground station draws it on its map:
+        take-off at the start pad, one waypoint per gate at the gate's height, the delivery point
+        and the landing on the H pad. The plan is never flown (the pilot flies in Position mode).
+        Returns True when PX4 accepted it."""
+        c, m = self.conn, mavutil.mavlink
+        frame = m.MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
+        items = [(m.MAV_CMD_NAV_TAKEOFF, 0.0, 0.0, 2.5, 0.0)]
+        items += [(m.MAV_CMD_NAV_WAYPOINT, g.x, g.y, g.z, 0.0) for g in course.gates(variant)]
+        items.append((m.MAV_CMD_NAV_WAYPOINT, *course.delivery(variant), 2.5, course.DELIVERY_DWELL))
+        items.append((m.MAV_CMD_NAV_LAND, *course.landing_pad(variant), 0.0, 0.0))
+        c.mav.mission_count_send(c.target_system, c.target_component, len(items), m.MAV_MISSION_TYPE_MISSION)
+        end = time.time() + timeout
+        while time.time() < end:
+            msg = c.recv_match(type=['MISSION_REQUEST_INT', 'MISSION_REQUEST', 'MISSION_ACK'], blocking=True,
+                               timeout=1)
+            if msg is None:
+                continue
+            if msg.get_type() == 'MISSION_ACK':
+                return msg.type == m.MAV_MISSION_ACCEPTED
+            command, x, y, z, hold = items[msg.seq]
+            lat, lon = course.to_global(x, y)
+            c.mav.mission_item_int_send(c.target_system, c.target_component, msg.seq, frame, command,
+                                        0, 1, hold, 0, 0, math.nan, int(lat * 1e7), int(lon * 1e7), z,
+                                        m.MAV_MISSION_TYPE_MISSION)
+        return False
+
     def disarm(self):
         self.conn.arducopter_disarm()
 
@@ -207,7 +234,7 @@ TELEMETRY_FIELDS = [
     'roll', 'pitch', 'yaw', 'roll_rate', 'pitch_rate', 'yaw_rate', 'accel', 'battery',
     'stick_pitch', 'stick_roll', 'stick_climb', 'stick_yaw',
     'wind_speed', 'wind_dir', 'wind_gust', 'wind_fx', 'wind_fy',
-    'next_gate', 'route_dev', 'view',
+    'next_gate', 'route_dev', 'route_m', 'view',
 ]
 
 
@@ -250,6 +277,10 @@ class Flight:
         self.variant, self.level = variant, level
         self.tracker = GateTracker(variant, level.gate_opening, gates_limit)
         self.route = route_points(variant)
+        legs = np.linalg.norm(np.diff(self.route[:, :2], axis=0), axis=1)
+        self._leg_start = np.concatenate([[0.0], np.cumsum(legs)])     # route length at each route point
+        self.route_length = float(self._leg_start[-1])
+        self.progress = 0.0                     # m of the route flown; never decreases
         self.pad = np.array(course.landing_pad(variant))
         self.t_armed = self.t_disarmed = None
         self.was_armed = False
@@ -294,6 +325,7 @@ class Flight:
             self.rates.append(s.rates)
             for e in self.tracker.update(now, s.position):
                 self.recorder.event('gate', **asdict(e))
+            self._advance(s.position)
         if s.armed:
             self._track_tilt(math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))))
         if s.armed and abs(s.accel - GRAVITY) > IMPACT_ACCEL and now - self._last_impact > 1.0:
@@ -320,7 +352,18 @@ class Flight:
             stick_climb=f'{sticks[2]:.3f}', stick_yaw=f'{sticks[3]:.3f}',
             wind_speed=f'{wind.speed:.3f}', wind_dir=f'{wind.direction:.4f}', wind_gust=f'{wind.gust:.3f}',
             wind_fx=f'{wind.force[0]:.3f}', wind_fy=f'{wind.force[1]:.3f}',
-            next_gate=self.tracker.next_gate or 0, route_dev='' if math.isnan(dev) else f'{dev:.3f}', view=view)
+            next_gate=self.tracker.next_gate or 0, route_dev='' if math.isnan(dev) else f'{dev:.3f}',
+            route_m=f'{self.progress:.1f}', view=view)
+
+    def _advance(self, p):
+        """Route progress: the leg follows from the gates settled and the delivery, the place on the
+        leg from the position projected on it. Events of the flight are placed on this scale."""
+        gates = len(course.gates(self.variant))
+        leg = self.tracker.current if self.tracker.current < gates else gates + (self.delivered_at is not None)
+        leg = min(leg, len(self.route) - 2)
+        a, b = self.route[leg, :2], self.route[leg + 1, :2]
+        along = float(np.clip(np.dot(p[:2] - a, b - a) / np.dot(b - a, b - a), 0, 1))
+        self.progress = max(self.progress, float(self._leg_start[leg] + along * np.linalg.norm(b - a)))
 
     def _ground(self, s, now):
         """Delivery and the end of the flight. PX4's own disarm after landing is switched off

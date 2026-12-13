@@ -3,7 +3,7 @@
 | Path | Content |
 |---|---|
 | [sim/course.py](sim/course.py) | course geometry (12 gates, a barn that is flown through, slalom, an alley between two sheds, delivery yard, pads), variants a to d, levels easy, medium, hard |
-| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, fields, farmhouses |
+| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, hedged meadow, fields, road with power line, trees and hedges, sky dome |
 | [sim/meshes.py](sim/meshes.py) | generated meshes (ground, gable buildings, silos, bales, fences) with textures repeated at real size |
 | [sim/fetch_textures.py](sim/fetch_textures.py) | downloads the photo materials of the scenery (ambientCG, CC0) |
 | [sim/make_drone.py](sim/make_drone.py) | builds the course drone from PX4's X500: propeller guard instead of propeller collisions, forward camera |
@@ -25,7 +25,7 @@
 ## Setup
 
 1. PX4-Autopilot with the macOS simulation tools (see notes/08-uav-case.md, "PX4 setup log").
-2. `uv run experiment/sim/fetch_textures.py` (CC0 photo materials from ambientCG, 32 MB, not in git), then `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
+2. `uv run experiment/sim/fetch_textures.py` (CC0 photo materials and a sky panorama from ambientCG; 72 MB kept, about 190 MB downloaded on a first run, not in git; it must run first, because the build composes the leaf, grass, rut and sky pictures from the downloads), then `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
 3. Environment with the Gazebo Python bindings of the PX4 setup:
    `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`
    and `uv pip install --python experiment/.venv/bin/python pygame-ce pymavlink numpy pyside6-essentials "opencv-python<5" pyobjc-framework-AVFoundation`.

@@ -30,32 +30,15 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 
 ## 3. Schedule per level
 
-| Level | Distractions per flight | Types drawn from | Minimum gap |
+| Level | Distractions per flight | Types drawn from | Minimum gap along the route |
 |---|---|---|---|
-| easy | 1 to 2 | D1, D2, D6, D8 | 30 s |
-| medium | 3 to 4 | D1, D2, D4, D5, D6, D8 | 20 s |
-| hard | 6 to 7 | D1, D2, D4, D5, D6, D8 | 12 s |
+| easy | 1 to 2 | D1, D2, D6, D8 | 60 m |
+| medium | 3 to 4 | D1, D2, D4, D5, D6, D8 | 35 m |
+| hard | 6 to 7 | D1, D2, D4, D5, D6, D8 | 20 m |
 
-Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 8 s away from any other onset. The numbers were raised on 13 Dec 2026 with the second course layout, whose flights take about 3 minutes instead of 1.5 to 2: the rate of events per minute stays about the same. When a hard flight gets more events than there are types, the extra ones repeat a type other than D1 (the battery fails once per flight).
+Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 12 m of route away from any other event. When a hard flight gets more events than there are types, the extra ones repeat a type other than D1 (the battery fails once per flight).
 
-The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 150 s. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
-
-## 3b. Training
-
-Decided 13 Dec 2026 by the author after the first gamepad flights, in which no distraction was answered because the responses were not yet known. Training comes before the measured flights and is not analysed.
-
-Four drills on the easy course, each about 1 to 2 minutes, teach one group of events:
-
-| Drill | Content | Events (onset after the hand-over, s; h: with a hint) |
-|---|---|---|
-| 1. Flying | take off, gates 1 to 3, back to the H pad | none |
-| 2. Alarms | link alarm, video interference, low battery | D8 h 12, D9 h 30, D8 50, D9 68, D1 h 88 |
-| 3. Radio | altitude report, hold position, skip a gate | D2 h 12, D4 h 36, D5 h 60, D2 84, D4 108 |
-| 4. Targets | target marker | D6 h 12, D6 h 30, D6 48 |
-
-An event with a hint shows a panel below the alert banner with what happened and which button answers it, named for the device in use (for example "LINK ALARM (top right, beeping). Acknowledge it: press RB"); the panel stays until the event is settled. The later events of a drill come without a hint. Every event of a drill is followed by feedback: CORRECT with the response time, or TOO LATE, WRONG or MISSED with a one-line reminder of the response. The consequences of section 3a apply in drills too. When all events are settled the banner says DRILL COMPLETE and the pilot lands; a drill can be flown again from the session window, and the earlier attempt is kept with the suffix `_repeated`. No ratings are asked after a drill.
-
-Then four practice flights like the measured ones (easy, medium, hard, hard), with ratings. The first three show every type between them (flight 1: D8, D2, D9; flight 2: D6, D4, D1, D9; flight 3: D5, D2, D6, D8, D4 and D9 twice), the fourth is drawn like a measured hard flight. There are no hints; feedback appears only after an error. Measured flights have no coaching at all.
+Events are placed along the route, not on the clock (decided 13 Dec 2026 with the author). Each event gets a point of the route, drawn at random between 5 % and 80 % of its length (16 to 254 m of 318 m; the gates end at 78 %), and starts when the pilot reaches that point. The reason: in the first gamepad flights the author flew the course in about 90 s, far faster than with the keyboard, and events planned on the clock for later never came (the low battery alarm of drill 2, the second hold call of drill 3). With events on the route every pilot gets the same events of a flight whatever the speed, so the number of events depends on the level only; the time between events then differs between pilots and is logged. Route progress is computed by the flight bridge: the leg follows from the gates already settled (and the delivery), the place on the leg from the drone's position projected on it; it never decreases and is written to the telemetry as `route_m`. Two events start at least 5 s apart, so a fast pilot does not get two at once. A target shown again after a miss (section 3a) comes by time, 8 s later. Only one radio exchange (D2 to D5) runs at a time; the next one waits.
 
 ## 3a. Consequences in the flight
 
@@ -73,9 +56,28 @@ Decided 10 Dec 2026 by the author after free flights in which distractions were 
 
 The pilot's own stick input is logged during a control hold, so the attempts to move are visible in the data.
 
+## 3b. Training
+
+Decided 13 Dec 2026 by the author after the first gamepad flights, in which no distraction was answered because the responses were not yet known. Training comes before the measured flights and is not analysed.
+
+Four drills on the easy course, each about 1 to 2 minutes, teach one group of events:
+
+| Drill | Content | Events (point of the route, m; h: with a hint) |
+|---|---|---|
+| 1. Flying | take off, gates 1 to 3, back to the H pad | none |
+| 2. Alarms | link alarm, video interference, low battery | D8 h 20, D9 h 55, D1 h 90, D8 125, D9 160 |
+| 3. Radio | altitude report, hold position, skip a gate | D2 h 20, D4 h 60, D5 h 100, D2 140, D4 180 |
+| 4. Targets | target marker | D6 h 20, D6 h 60, D6 100 |
+
+Before the take-off of a drill or practice flight the pilot window shows a briefing: what will happen, how each event looks and what answers it, with the buttons of the device in use (for the altitude report: "the D-pad: DOWN if ALT is below 3 m, RIGHT if it is 3 to 5 m, UP if it is above 5 m. Example: ALT 4.2 m, press RIGHT"). It disappears at take-off.
+
+An event with a hint shows a panel below the alert banner with what happened and which button answers it, named for the device in use (for example "LINK ALARM (top right, beeping). Acknowledge it: press RB"); the panel stays until the event is settled. The hint of the altitude report names the answer for the height the drone has at that moment ("ALT is 4.2 m now: press D-pad RIGHT"). The later events of a drill come without a hint. Every event of a drill is followed by feedback: CORRECT with the response time, or TOO LATE, WRONG or MISSED with a one-line reminder of the response. The consequences of section 3a apply in drills too. When all events are settled the banner says DRILL COMPLETE and the pilot lands; a drill can be flown again from the session window, and the earlier attempt is kept with the suffix `_repeated`. No ratings are asked after a drill.
+
+Then four practice flights like the measured ones (easy, medium, hard, hard), with ratings. The first three show every type between them (flight 1: D8, D2, D9; flight 2: D6, D4, D1, D9; flight 3: D5, D2, D6, D8, D4 and D9 twice), the fourth is drawn like a measured hard flight. There are no hints; feedback appears only after an error. Measured flights have no coaching at all.
+
 ## 4. What is logged per event
 
-Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned offset, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.
+Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned point of the route, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.
 
 Times use the host clock, the same as all other signals. The flight summary adds the counts per outcome, the mean response time, the number of false responses and `gate_errors` (missed gates without the ones skipped on instruction).
 

@@ -47,6 +47,18 @@ ALLEY = {'x': -10.0, 'y': 66.0, 'length': 16.0, 'shed_width': 6.0, 'wall': 4.0, 
 DOOR_MARGIN = 2.0       # m: a barn door is this much wider than the gate opening of the level
 ALLEY_MARGIN = 1.5      # m: the alley is this much wider than the gate opening of the level
 
+# Where the world origin lies on the Earth (the simulated GPS): an open meadow near Zubra, south-east
+# of Lviv; the same values stand in the world files. Height above sea level in metres.
+ORIGIN = (49.776414, 24.065552, 290.0)
+
+
+def to_global(x, y):
+    """Latitude and longitude of a point of the world (flat Earth around the origin)."""
+    lat0, lon0, _ = ORIGIN
+    return (lat0 + math.degrees(y / 6378137.0),
+            lon0 + math.degrees(x / (6378137.0 * math.cos(math.radians(lat0)))))
+
+
 VARIANTS = {          # (mirror y, turn by 180 degrees)
     'a': (False, False),
     'b': (True, False),

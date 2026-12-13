@@ -4,8 +4,9 @@
 # ///
 """Generate the course textures and the Gazebo worlds (4 variants x 3 levels).
 
-Run: uv run experiment/sim/build_worlds.py
-Output: experiment/sim/models/course_assets/textures/*.png and experiment/sim/worlds/*.sdf
+Run: uv run experiment/sim/build_worlds.py   (after fetch_textures.py)
+Output: experiment/sim/models/course_assets/textures/*.png, meshes/*.obj and experiment/sim/worlds/*.sdf;
+the leaf, grass, rut and sky pictures composed from the downloaded materials go to textures/acg/.
 """
 from pathlib import Path
 import math
@@ -18,13 +19,12 @@ import meshes
 
 HERE = Path(__file__).resolve().parent
 TEXTURES = HERE / 'models' / 'course_assets' / 'textures'
+ACG = TEXTURES / 'acg'       # photo materials (fetch_textures.py)
 WORLDS = HERE / 'worlds'
 TEX = 'model://course_assets/textures'
 FONT = '/System/Library/Fonts/Helvetica.ttc'
 
 FRAME = 0.15          # gate bar thickness, m
-GROUND_TILE = 40.0    # m per ground texture tile
-GROUND_TILES = 10     # tiles per side (400 m x 400 m)
 
 
 # ---------------------------------------------------------------- textures
@@ -129,61 +129,12 @@ def pad_model(name, x, y, texture):
             f'{box_link("link", (0, 0, 0, 0, 0, 0), (3, 3, 0.02), material(texture=texture), collide=False)}</model>')
 
 
-def ground_model():
-    """Meadow in the course area, ploughed and stubble fields around it; photo materials repeated
-    every few metres on generated meshes (no plane is stretched over a whole tile)."""
-    half = GROUND_TILE * GROUND_TILES / 2
-    rng = np.random.default_rng(40)
-    tiles = {'grass': [], 'soil': [], 'stubble': []}
-    for i in range(GROUND_TILES):
-        for j in range(GROUND_TILES):
-            x = -half + GROUND_TILE * (i + 0.5)
-            y = -half + GROUND_TILE * (j + 0.5)
-            field = abs(x) > COURSE_BOX[0] + 10 or abs(y) > COURSE_BOX[1] + 10
-            kind = str(rng.choice(['soil', 'stubble', 'grass'], p=[0.35, 0.35, 0.3])) if field else 'grass'
-            tiles[kind].append((x, y))
-    visuals = []
-    for kind, (asset, tile) in {'grass': ('Grass004', 3.0), 'soil': ('Ground048', 4.0),
-                                'stubble': ('ThatchedRoof001A', 3.0)}.items():
-        uri = mesh_file(f'ground_{kind}', lambda: meshes.ground(tiles[kind], GROUND_TILE, tile))
-        visuals.append(f'<visual name="{kind}"><geometry><mesh><uri>{uri}</uri></mesh></geometry>{acg(asset)}</visual>')
-    return ('<model name="ground_plane"><static>true</static><link name="link">'
-            '<collision name="collision"><geometry><plane><normal>0 0 1</normal><size>1 1</size></plane></geometry>'
-            '<surface><friction><ode/></friction><bounce/><contact/></surface></collision>'
-            f'{"".join(visuals)}</link></model>')
-
-
 FUEL = 'https://fuel.gazebosim.org/1.0/OpenRobotics/models'   # CC0 models, cached locally
-COURSE_BOX = (60.0, 110.0)  # |x|, |y| that holds the route of every variant; scenery stays outside
 
 
 def fuel(model, name, x, y, yaw=0.0):
     return (f'<include><uri>{FUEL}/{model}</uri><name>{name}</name>'
             f'<pose>{x:.2f} {y:.2f} 0 0 0 {yaw:.2f}</pose></include>')
-
-
-def scenery():
-    """Trees and buildings around the course, for depth and motion cues; none near any route."""
-    rng = np.random.default_rng(2026)
-
-    def outside_point(r_min, r_max):
-        while True:
-            r, a = rng.uniform(r_min, r_max), rng.uniform(0, 2 * math.pi)
-            x, y = r * math.cos(a), r * math.sin(a)
-            if abs(x) > COURSE_BOX[0] or abs(y) > COURSE_BOX[1]:
-                return x, y
-
-    parts = []
-    for i in range(70):
-        x, y = outside_point(65, 180)
-        parts.append(fuel('Oak tree' if i % 3 else 'Pine Tree', f'tree_{i}', x, y, rng.uniform(0, 6.28)))
-    for i in range(9):                          # farmhouses of a village around the fields
-        a = 2 * math.pi * i / 9 + 0.3
-        r = rng.uniform(130, 175)               # outside the course box at every angle
-        w, d, h = rng.uniform(7, 10), rng.uniform(9, 14), rng.choice([3.5, 4.0, 6.5])
-        parts.append(model(f'house_{i}', 'a', r * math.cos(a), r * math.sin(a), a + math.pi / 2,
-                           house_links(w, d, h)))
-    return ''.join(parts)
 
 
 MESHES = HERE / 'models' / 'course_assets' / 'meshes'
@@ -198,10 +149,11 @@ def mesh_file(name, build):
     return f'model://course_assets/meshes/{name}.obj'
 
 
-def acg(asset, metalness=0.0):
-    """Photo material from ambientCG (CC0): colour, normal and roughness maps (fetch_textures.py)."""
+def acg(asset, metalness=0.0, tint=(1, 1, 1)):
+    """Photo material from ambientCG (CC0): colour, normal and roughness maps (fetch_textures.py);
+    the tint darkens or colours the picture."""
     base = f'{TEX}/acg/{asset}'
-    return (f'<material><diffuse>1 1 1 1</diffuse><specular>0.2 0.2 0.2 1</specular>'
+    return (f'<material><diffuse>{tint[0]} {tint[1]} {tint[2]} 1</diffuse><specular>0.2 0.2 0.2 1</specular>'
             f'<pbr><metal><albedo_map>{base}/{asset}_color.jpg</albedo_map>'
             f'<normal_map>{base}/{asset}_normal.jpg</normal_map>'
             f'<roughness_map>{base}/{asset}_roughness.jpg</roughness_map><metalness>{metalness}</metalness></metal></pbr>'
@@ -336,11 +288,15 @@ def silo_links(radius, height):
                        ((0, 0, height + radius * 0.2, 0, 0, 0), _cyl(radius * 0.6, radius * 0.4))])]
 
 
-def fence_links(length, posts_every=2.8):
+def fence_mesh(length, posts_every=2.8):
     n = int(length // posts_every) + 1
     items = [((-length / 2 + k * length / (n - 1), 0, 0.65), (0.12, 0.12, 1.3)) for k in range(n)]
     items += [((0, 0, z), (length, 0.06, 0.14)) for z in (0.5, 1.1)]
-    uri = mesh_file(f'fence_{length:.0f}', lambda: _boxes(items, 1.0))
+    return _boxes(items, 1.0)
+
+
+def fence_links(length):
+    uri = mesh_file(f'fence_{length:.0f}', lambda: fence_mesh(length))
     return [mesh_link('fence', (0, 0, 0, 0, 0, 0), uri, acg('Planks040'),
                       [((0, 0, 0.65, 0, 0, 0), _box((length, 0.12, 1.3)))])]
 
@@ -354,11 +310,6 @@ def _bale_mesh():
 def _bale_links(uri):
     return [mesh_link('bale', (0, 0, 0.75, 0, 0, 0), uri, acg('ThatchedRoof001A'),
                       [((0, 0, 0, math.pi / 2, 0, 0), _cyl(0.75, 1.2))])]
-
-
-def round_bale(name, variant, x, y, yaw=0.0):
-    """A round hay bale lying on its side."""
-    return model(name, variant, x, y, yaw, _bale_links(mesh_file('bale', _bale_mesh)))
 
 
 def model(name, variant, x, y, yaw, links):
@@ -398,20 +349,677 @@ def farm(variant):
     return ''.join(parts)
 
 
-def far_farms():
-    """Barns, silos and bale rows in the fields outside the course area (scenery only)."""
+def farm_extras(variant):
+    """More of the farm behind the yard, inside the loop of the route and clear of it: a tool shed,
+    a paddock fence behind the barn, a stack of hay bales at the barn wall."""
+    extras = Group('farm_extras', variant)
+    extras.visual(mesh_file('fence_14', lambda: fence_mesh(14)), acg('Planks040'), 21.0, 84.5)
+    extras.solid('fence', 21.0, 84.5, 0.0, _box((14, 0.12, 1.3)), 0.65)
+    for q in (14.0, 28.0):
+        if not is_clear(q, 84.5):
+            raise ValueError('paddock fence too close to the route')
+    bale, straw = mesh_file('bale', _bale_mesh), acg('ThatchedRoof001A')
+    for y, z in [(72.4, 0.75), (73.95, 0.75), (75.5, 0.75), (73.18, 2.05), (74.72, 2.05)]:
+        extras.visual(bale, straw, 30.2, y, math.pi / 2, z=z)
+        extras.solid('bale stack', 30.2, y, 0.9, _box((1.5, 1.2, 1.5)), z, math.pi / 2)
+    shed = (6.5, 76.5)
+    if not is_clear(*shed, 3.8):
+        raise ValueError('tool shed too close to the route')
+    links = gable_building(4.2, 5.6, 2.4, 'WoodSiding005', 'CorrugatedSteel005', 2.5, 2.0, 0.15)
+    door = mesh_file('shed_door', lambda: _boxes([((0, 0, 1.0), (0.06, 1.7, 2.0))], 1.2))
+    links.append(mesh_link('door', (2.13, 0, 0, 0, 0, 0), door, acg('Planks040')))
+    return extras.sdf() + model('tool_shed', variant, *shed, 0.0, links)
+
+
+def _crop_rows_mesh(width, length, spacing=2.2, half=0.55, height=0.36):
+    """Ridges of a row crop (potatoes) along y: two sloping faces per row, low and without collision."""
+    m = meshes.Mesh()
+    for x in np.arange(-width / 2, width / 2 + 0.01, spacing):
+        for side in (1, -1):
+            m.polygon([(x + side * half, -length / 2, 0), (x + side * half, length / 2, 0), (x, length / 2, height),
+                       (x, -length / 2, height)], 2.0, (side * height, 0, half))
+    return m
+
+
+def crop_rows(variant):
+    """Rows on the crop field north of the meadow."""
+    uri = mesh_file('crop_rows', lambda: _crop_rows_mesh(90.2, 98.0))
+    rows = ('<link name="rows"><visual name="v"><cast_shadows>false</cast_shadows>'
+            f'<geometry><mesh><uri>{uri}</uri></mesh></geometry>{acg("Grass005", tint=(0.55, 0.68, 0.40))}</visual></link>')
+    return model('crop_rows', variant, (MEADOW[0] + MEADOW[2]) / 2, MEADOW[3] + 53.0, 0.0, [rows])
+
+
+# ---------------------------------------------------------------- landscape
+# Everything below is laid out in the base layout (variant a) and placed in each variant with
+# course.place, so the four worlds are the same countryside mirrored or turned with the route.
+
+WORLD = 320.0                               # half size of the ground, m
+MEADOW = (-36.0, -26.0, 61.0, 114.0)        # x0, y0, x1, y1: the hedged meadow that holds the course
+ROAD = (71.0, 77.0)                         # the country road runs north-south east of the meadow
+POWER_LINE_X = 66.0
+TRACK = [(71.0, 28.0), (48.0, 28.0), (40.0, 28.0), (31.0, 29.0), (25.5, 33.0), (22.8, 40.0), (22.0, 54.4)]
+TRACK_SPUR = [(40.0, 28.0), (40.0, 34.6)]   # to the south door of the barn on the route
+CLEAR_ROUTE, CLEAR_PAD = 8.0, 6.0           # m: nothing solid or tall closer to the route / a pad
+BASE_ROUTE = [(0.0, 0.0)] + [(x, y) for x, y, _ in course.BASE_GATES] + [course.DELIVERY, course.LANDING_PAD]
+
+# ground cover: material, metres per texture repeat, tint
+COVER = {'meadow': ('Grass004', 4.0, (1, 1, 1)), 'mown': ('Grass004', 4.0, (0.88, 0.93, 0.80)),
+         'pasture': ('Grass004', 5.0, (0.80, 0.86, 0.62)), 'verge': ('Grass001', 4.0, (1, 1, 1)),
+         'crop': ('Grass005', 5.0, (0.92, 0.96, 0.85)), 'stubble': ('Ground072', 4.0, (1, 1, 1)),
+         'ploughed': ('Ground048', 5.0, (0.85, 0.78, 0.72)), 'worn': ('Ground037', 4.0, (0.66, 0.70, 0.50)),
+         'road': ('Road007', ROAD[1] - ROAD[0], (1, 1, 1))}
+MOWN_STRIP = 5.2            # m: the meadow is mown in strips that differ a little in colour
+# fields as columns between x limits, each cut at its own y limits (south to north)
+FIELD_COLUMNS = [
+    ((-WORLD, -170.0), (-WORLD, -190.0, -40.0, 100.0, 230.0, WORLD), ('pasture', 'crop', 'ploughed', 'pasture', 'crop')),
+    ((-170.0, MEADOW[0]), (-WORLD, -160.0, MEADOW[1], MEADOW[3], 220.0, WORLD),
+     ('stubble', 'ploughed', 'pasture', 'stubble', 'ploughed')),
+    ((MEADOW[0], MEADOW[2]), (-WORLD, -160.0, MEADOW[1], MEADOW[3], 220.0, WORLD),
+     ('ploughed', 'stubble', 'meadow', 'crop', 'pasture')),
+    ((MEADOW[2], ROAD[0]), (-WORLD, WORLD), ('verge',)),
+    (ROAD, (-WORLD, WORLD), ('road',)),
+    ((ROAD[1], 86.0), (-WORLD, WORLD), ('verge',)),
+    ((86.0, 210.0), (-WORLD, -200.0, -60.0, 90.0, 230.0, WORLD), ('pasture', 'crop', 'stubble', 'ploughed', 'crop')),
+    ((210.0, WORLD), (-WORLD, -150.0, 0.0, 150.0, WORLD), ('crop', 'stubble', 'ploughed', 'pasture')),
+]
+# worn ground (centre, radius): gateways, barn doors, the ends of the alley
+WORN = [((40.0, 30.5), 5.5), ((40.0, 57.5), 4.5), ((-10.0, 55.5), 4.0), ((-10.0, 76.5), 4.0),
+        ((61.0, 28.0), 6.0), ((12.0, -26.0), 5.0), ((22.0, 48.0), 5.0), ((-36.0, 18.5), 4.5)]
+
+SKY = 'DaySkyHDRI065A'
+SKY_LOW = -12.0             # the dome reaches this far below the horizon, degrees
+SKY_RADIUS = 1000.0         # inside the far limit of both cameras (1500 m)
+SUN_AZIMUTH = math.atan2(-0.45, 0.40)       # the sun stands in the south-east (see WORLD_HEAD)
+FOLIAGE_TILE = 1.6          # m of crown surface per repeat of the dense leaves picture
+FOLIAGE = 'acg/LeafSet024/LeafSet024_foliage.png'
+TUFTS = 'acg/Foliage001/Foliage001_tufts.png'
+RUTS = 'acg/Ground054/Ground054_ruts.png'
+
+
+def _cutouts(asset):
+    """The single leaves or blades of a cut-out atlas as RGBA pictures, and their mean colour."""
+    colour = np.asarray(Image.open(ACG / asset / f'{asset}_color.jpg').convert('RGB')).copy()
+    alpha = np.asarray(Image.open(ACG / asset / f'{asset}_opacity.jpg').convert('L'))
+    mean = colour[alpha > 200].mean(axis=0)
+    colour[alpha < 100] = mean              # no dark or white fringe when the picture is scaled
+    sheet = Image.fromarray(np.dstack([colour, alpha]))
+
+    def runs(filled):
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], filled.astype(int), [0]])))
+        return [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > 12]
+
+    out = []
+    for x0, x1 in runs((alpha > 100).any(axis=0)):
+        for y0, y1 in runs((alpha[:, x0:x1] > 100).any(axis=1)):
+            out.append(sheet.crop((x0, y0, x1, y1)))
+    return out, tuple(int(v) for v in mean)
+
+
+def _shade(sprite, factor):
+    rgb = np.asarray(sprite).astype(np.float32)
+    rgb[..., :3] = np.clip(rgb[..., :3] * factor, 0, 255)
+    return Image.fromarray(rgb.astype(np.uint8))
+
+
+def make_foliage_textures():
+    """Leaves and grass composed from the cut-out atlases: one picture with dense leaves (left
+    half, repeated over crowns and hedges) and a loose leaf cluster with transparent gaps (right
+    half, for the cards that break the outline); one picture with two grass tufts."""
+    rng = np.random.default_rng(7)
+    leaves, green = _cutouts('LeafSet024')
+    size = 512
+
+    def leaf(k, count, small, large):
+        sprite = leaves[rng.integers(len(leaves))]
+        scale = rng.uniform(small, large) / max(sprite.size)
+        sprite = sprite.resize((max(2, int(sprite.width * scale)), max(2, int(sprite.height * scale))), Image.LANCZOS)
+        sprite = sprite.rotate(rng.uniform(0, 360), expand=True, resample=Image.BICUBIC)
+        # leaves drawn first lie deeper in the crown and are darker
+        return _shade(sprite, (0.38 + 0.52 * k / count) * rng.uniform(0.85, 1.12) * np.array([0.92, 0.97, 0.80]))
+
+    dense = Image.new('RGB', (size, size), tuple(int(v * 0.16) for v in green))
+    count = 2400
+    for k in range(count):
+        sprite = leaf(k, count, 22, 36)
+        x, y = int(rng.integers(size)), int(rng.integers(size))
+        for dx in (0, -size):               # wrapped round the edges, so the picture repeats
+            for dy in (0, -size):
+                dense.paste(sprite, (x + dx, y + dy), sprite)
+
+    cluster = Image.new('RGBA', (size, size), (*[int(v * 0.5) for v in green], 0))
+    lobes = [(0.5 + 0.24 * math.cos(a), 0.5 + 0.24 * math.sin(a)) for a in rng.uniform(0, 6.28, 6)] + [(0.5, 0.5)] * 2
+    count = 520
+    for k in range(count):
+        sprite = leaf(k, count, 30, 46)
+        cx, cy = lobes[rng.integers(len(lobes))]
+        x, y = rng.normal(cx, 0.105), rng.normal(cy, 0.105)
+        if math.hypot(x - 0.5, y - 0.5) > 0.5 - 0.5 * max(sprite.size) / size - 0.01:
+            continue
+        cluster.alpha_composite(sprite, (int(x * size - sprite.width / 2), int(y * size - sprite.height / 2)))
+
+    atlas = Image.new('RGBA', (2 * size, size))
+    atlas.paste(dense.convert('RGBA'), (0, 0))
+    atlas.paste(cluster, (size, 0))
+    atlas.save(TEXTURES / FOLIAGE)
+
+    blades, grass_green = _cutouts('Foliage001')
+    stalks, _ = _cutouts('Foliage003')
+    tufts = Image.new('RGBA', (2 * size, size), (*grass_green, 0))
+    for half, (blade_count, stalk_count) in enumerate([(26, 0), (18, 5)]):
+        picks = [(blades, rng.uniform(0.45, 0.95), 0.85) for _ in range(blade_count)]
+        picks += [(stalks, rng.uniform(0.75, 0.98), 1.0) for _ in range(stalk_count)]
+        for sprites, height, tint in picks:
+            sprite = sprites[rng.integers(len(sprites))]
+            scale = height * size / sprite.height
+            sprite = sprite.resize((max(2, int(sprite.width * scale * 1.6)), int(sprite.height * scale)), Image.LANCZOS)
+            sprite = _shade(sprite, tint * rng.uniform(0.8, 1.1))
+            layer = Image.new('RGBA', (size, size), (*grass_green, 0))
+            foot = int(size / 2 + rng.normal(0, 26))
+            layer.alpha_composite(sprite, (max(0, foot - sprite.width // 2), size - sprite.height))
+            layer = layer.rotate(rng.normal(0, 17), center=(foot, size), resample=Image.BICUBIC)
+            tufts.alpha_composite(layer, (half * size, 0))
+    tufts.save(TEXTURES / TUFTS)
+
+    # wheel rut: bare earth with a ragged edge and grass showing through in places
+    earth = Image.open(ACG / 'Ground054' / 'Ground054_color.jpg').convert('RGB').resize((256, 1024), Image.LANCZOS)
+    earth = np.asarray(earth).astype(np.float32) * (0.86, 0.78, 0.66)
+    v = np.linspace(0, 2 * math.pi, 1024, endpoint=False)[:, None]
+    u = np.linspace(0, 1, 256)[None, :]
+
+    def edge():                             # repeats along the rut
+        return sum(rng.uniform(0.010, 0.028) * np.sin(k * v + rng.uniform(0, 6.28)) for k in (1, 2, 3, 5, 8, 13))
+
+    inside = np.minimum(u - (0.20 + edge()), (0.80 + edge()) - u)
+    spots = Image.fromarray((rng.uniform(0, 255, (48, 6))).astype(np.uint8)).resize((256, 1024), Image.BICUBIC)
+    grass = np.clip((0.90 - np.asarray(spots) / 255) / 0.08, 0, 1)
+    alpha = np.clip(inside / 0.06, 0, 1) * grass
+    Image.fromarray(np.dstack([earth, alpha * 255]).astype(np.uint8)).save(TEXTURES / RUTS)
+
+
+def make_sky_texture():
+    """The upper part of the sky panorama for the sky dome; below the horizon it fades into the
+    colour of the distant woods, so the land beyond the fields has no near objects. Returns the
+    position of the sun in the picture (0 to 1 from the left edge)."""
+    pano = np.asarray(Image.open(ACG / SKY / f'{SKY}_panorama.jpg').convert('RGB')).astype(np.float32)
+    h, w = pano.shape[:2]
+    rows = int(h * (90 - SKY_LOW) / 180)
+    elevation = 90 - (np.arange(rows) + 0.5) * 180 / h
+    woods = pano[(np.abs(elevation + 2.0) < 1.0).nonzero()[0]].mean(axis=(0, 1))
+    fade = np.clip((-2.0 - elevation) / 3.0, 0, 1)[:, None, None]
+    dome = pano[:rows] * (1 - fade) + woods * fade
+    Image.fromarray(dome.astype(np.uint8)).save(ACG / SKY / f'{SKY}_dome.jpg', quality=92)
+    light = pano[:h // 2].sum(axis=2)
+    return float(np.nonzero(light >= light.max() - 1)[1].mean() / w)
+
+
+def sky_model(sun_u):
+    """The sky as a picture on the inside of a large dome that gives off its own light and takes
+    none; turned so that the sun of the picture stands where the light comes from."""
+    turn = SUN_AZIMUTH + 2 * math.pi * sun_u
+    uri = mesh_file('sky_dome', lambda: meshes.dome(SKY_RADIUS, SKY_LOW, turn))
+    picture = f'{TEX}/acg/{SKY}/{SKY}_dome.jpg'
+    return ('<model name="sky"><static>true</static><link name="link"><visual name="dome">'
+            f'<cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
+            '<material><ambient>0 0 0 1</ambient><diffuse>0 0 0 1</diffuse><specular>0 0 0 1</specular>'
+            f'<emissive>1 1 1 1</emissive><pbr><metal><emissive_map>{picture}</emissive_map>'
+            '<roughness>1</roughness><metalness>0</metalness></metal></pbr></material>'
+            '</visual></link></model>')
+
+
+def clearance(x, y):
+    """Distance of a base-layout point to the ideal route and to the nearest pad, m."""
+    def to_segment(a, b):
+        ax, ay, bx, by = *a, *b
+        t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
+        return math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))
+    route = min(to_segment(a, b) for a, b in zip(BASE_ROUTE, BASE_ROUTE[1:]))
+    pad = min(math.dist((x, y), q) for q in ((0.0, 0.0), course.LANDING_PAD, course.DELIVERY))
+    return route, pad
+
+
+def is_clear(x, y, radius=0.0):
+    route, pad = clearance(x, y)
+    return route >= CLEAR_ROUTE + radius and pad >= CLEAR_PAD + radius
+
+
+class Group:
+    """Many static things of one world as one model: copies of shared meshes with simple
+    collision shapes, given in the base layout and placed in the variant. Tall or solid things
+    must keep the clearance to the route."""
+
+    def __init__(self, name, variant):
+        self.name, self.variant, self.parts = name, variant, []
+
+    def visual(self, uri, mat, x, y, yaw=0.0, scale=1.0, shadows=True, z=0.0):
+        px, py, pyaw = course.place(self.variant, x, y, yaw)
+        size = '' if scale == 1.0 else f'<scale>{scale:.3f} {scale:.3f} {scale:.3f}</scale>'
+        shadow = '' if shadows else '<cast_shadows>false</cast_shadows>'
+        self.parts.append(f'<visual name="v{len(self.parts)}"><pose>{px:.3f} {py:.3f} {z:.3f} 0 0 {pyaw:.4f}</pose>'
+                          f'{shadow}<geometry><mesh><uri>{uri}</uri>{size}</mesh></geometry>{mat}</visual>')
+
+    def solid(self, what, x, y, radius, geometry, z, yaw=0.0):
+        if not is_clear(x, y, radius):
+            raise ValueError(f'{what} at ({x:.1f}, {y:.1f}) is too close to the route: {clearance(x, y)}')
+        px, py, pyaw = course.place(self.variant, x, y, yaw)
+        self.parts.append(f'<collision name="c{len(self.parts)}"><pose>{px:.3f} {py:.3f} {z:.3f} 0 0 {pyaw:.4f}</pose>'
+                          f'<geometry>{geometry}</geometry></collision>')
+
+    def sdf(self):
+        return (f'<model name="{self.name}"><static>true</static><link name="link">'
+                f'{"".join(self.parts)}</link></model>')
+
+
+def foliage_material(tint=(0.80, 0.86, 0.72)):
+    """Leaves: the composed leaf picture, with its transparent parts cut out."""
+    return (f'<material><diffuse>{tint[0]} {tint[1]} {tint[2]} 1</diffuse><specular>0.04 0.04 0.04 1</specular>'
+            f'<pbr><metal><albedo_map>{TEX}/{FOLIAGE}</albedo_map>'
+            '<roughness>0.9</roughness><metalness>0</metalness></metal></pbr></material>')
+
+
+def _unit(v):
+    v = np.asarray(v, float)
+    return v / np.linalg.norm(v)
+
+
+def _leaves(m, rng, puffs, middle, cards, card_size):
+    """Foliage of a crown, hedge or bush: lumpy balls with the dense leaves picture and, on their
+    surface, cards with leaf clusters that give a loose outline. All normals lean away from
+    `middle`, so the whole is lit as one rounded mass."""
+    margin = 0.03
+
+    def place_uv(flat):
+        pts = np.array(flat) / FOLIAGE_TILE
+        pts -= pts.min(axis=0)
+        pts *= min(1.0, (1 - 2 * margin) / pts.max())
+        free = 1 - 2 * margin - pts.max(axis=0)
+        spot = margin + rng.uniform(0, 1, 2) * free
+        return [((spot[0] + u) * 0.5, spot[1] + v) for u, v in pts]
+
+    middle = np.asarray(middle, float)
+    for center, radii in puffs:
+        center, radii = np.asarray(center, float), np.asarray(radii, float)
+        m.blob(center, radii, rng, place_uv, shade_from=middle, rough=0.3)
+        for _ in range(cards):
+            out = _unit(rng.normal(0, 1, 3))
+            out[2] = abs(out[2]) if rng.uniform() < 0.8 else out[2]
+            spot = center + out * radii * rng.uniform(0.82, 1.02)
+            if spot[2] < 0.25:
+                continue
+            facing = _unit(out + rng.normal(0, 0.7, 3))
+            right = _unit(np.cross(facing, rng.normal(0, 1, 3)))
+            up = np.cross(right, facing)
+            half = card_size * rng.uniform(0.7, 1.2) / 2
+            light = _unit(_unit(spot - middle) + np.array([0, 0, 0.35]))
+            m.card(spot, right * half, up * half, (0.5 + margin / 2, margin, 1 - margin / 2, 1 - margin), light)
+
+
+# trees: height, crown radius, height of the lowest leaves, trunk radius, crown form
+TREES = {
+    'oak': dict(height=10.5, radius=4.3, clear=2.8, trunk=0.34, form='round', seed=11),
+    'lime': dict(height=13.5, radius=3.6, clear=3.2, trunk=0.32, form='round', seed=12),
+    'maple': dict(height=6.5, radius=2.7, clear=1.7, trunk=0.2, form='round', seed=13),
+    'poplar': dict(height=17.0, radius=1.8, clear=2.2, trunk=0.3, form='column', seed=14),
+}
+
+
+def _tree_meshes(kind):
+    """Trunk with boughs (bark) and crown (leaves) of a tree, as two meshes."""
+    t = TREES[kind]
+    rng = np.random.default_rng(t['seed'])
+    wood, crown = meshes.Mesh(), meshes.Mesh()
+    h, r, clear = t['height'], t['radius'], t['clear']
+    deep = h - clear                        # height of the crown
+    puffs = []
+    if t['form'] == 'column':
+        fork = np.array([0.0, 0.0, h - 2.5])
+        for k in range(7):
+            z = clear + deep * (k + 0.6) / 7.4
+            wide = r * (1.0 - 0.45 * abs(k - 2.5) / 4.5) * rng.uniform(0.9, 1.1)
+            puffs.append(((rng.normal(0, 0.15), rng.normal(0, 0.15), z), (wide, wide, deep / 7.4 * 1.25)))
+        boughs = []
+    else:
+        fork = np.array([rng.normal(0, 0.15), rng.normal(0, 0.15), clear + 0.3 * deep])
+
+        def ring(count, out, up, wide, high):
+            start = rng.uniform(0, 6.28)
+            return [((out * r * math.cos(start + a) + rng.normal(0, 0.06 * r), out * r * math.sin(start + a) + rng.normal(0, 0.06 * r),
+                      clear + deep * (up + rng.uniform(-0.04, 0.04))),
+                     (wide * r * rng.uniform(0.9, 1.15), wide * r * rng.uniform(0.9, 1.15), high * deep))
+                    for a in np.arange(count) * 2 * math.pi / count]
+
+        # a rounded crown: a wide ring of lumps below, narrower rings above, one lump in the middle
+        low = ring(6, 0.56, 0.30, 0.46, 0.24)
+        puffs += low + ring(5, 0.40, 0.56, 0.46, 0.24) + ring(3, 0.16, 0.80, 0.40, 0.20)
+        puffs.append(((0.0, 0.0, clear + 0.5 * deep), (0.56 * r, 0.56 * r, 0.40 * deep)))
+        boughs = [c for c, _ in low]
+    wood.tube((0, 0, -0.1), (0, 0, 0.5), t['trunk'] * 1.45, t['trunk'], 1.5, 10)      # root flare
+    wood.tube((0, 0, 0.5), fork, t['trunk'], t['trunk'] * 0.62, 1.5, 10)
+    for c in boughs:
+        wood.tube(fork - (0, 0, 0.6), np.array(c) * (0.8, 0.8, 1.0), t['trunk'] * 0.42, t['trunk'] * 0.16, 1.5, 6)
+    _leaves(crown, rng, puffs, (0, 0, clear + 0.45 * deep), cards=10, card_size=0.45 * r + 0.9)
+    return wood, crown
+
+
+def _hedge_mesh(seed, length=8.0):
+    """A stretch of field hedge along x, about 2 m high."""
+    rng = np.random.default_rng(seed)
+    m = meshes.Mesh()
+    count = 8
+    for k in range(count):
+        x = -length / 2 + (k + 0.5) * length / count
+        tall = rng.uniform(1.0, 1.35)
+        puff = [((x + rng.normal(0, 0.12), rng.normal(0, 0.12), tall * 0.72), (0.86, rng.uniform(0.7, 0.95), tall))]
+        _leaves(m, rng, puff, (x, 0, 0.2), cards=12, card_size=1.5)
+    return m
+
+
+def _bush_mesh(seed, count, size):
+    rng = np.random.default_rng(seed)
+    m = meshes.Mesh()
+    puffs = [((rng.normal(0, 0.45 * size), rng.normal(0, 0.45 * size), size * rng.uniform(0.55, 0.75)),
+              (size * rng.uniform(0.8, 1.1), size * rng.uniform(0.8, 1.1), size * rng.uniform(0.75, 1.05)))
+             for _ in range(count)]
+    _leaves(m, rng, puffs, (0, 0, 0.1), cards=12, card_size=1.3 * size)
+    return m
+
+
+class Plants:
+    """Trees, hedges and bushes of one world."""
+
+    def __init__(self, variant):
+        self.rng = np.random.default_rng(2026)
+        self.group = Group('plants', variant)
+        self.leaf_tints = [foliage_material(t) for t in ((0.74, 0.82, 0.64), (0.64, 0.75, 0.56), (0.82, 0.85, 0.60))]
+        self.bark = acg('Bark014')
+        self.count = {'trees': 0, 'hedges': 0, 'bushes': 0}
+
+    def tree(self, kind, x, y, scale=None, must=True):
+        """A tree with a collision cylinder for the trunk and one for the crown; `must` False
+        skips a place that is too close to the route instead of failing."""
+        t = TREES[kind]
+        scale = float(self.rng.uniform(0.8, 1.2)) if scale is None else scale
+        reach, spread = 0.7 * t['radius'] * scale, (t['radius'] + 0.6) * scale     # collision, leaves
+        if not must and not is_clear(x, y, spread):
+            return False
+        wood = mesh_file(f'tree_{kind}_wood', lambda: _tree_meshes(kind)[0])
+        crown = mesh_file(f'tree_{kind}_crown', lambda: _tree_meshes(kind)[1])
+        yaw = float(self.rng.uniform(0, 2 * math.pi))
+        self.group.visual(wood, self.bark, x, y, yaw, scale)
+        self.group.visual(crown, self.leaf_tints[self.rng.integers(len(self.leaf_tints))], x, y, yaw, scale)
+        trunk_top, top = (t['clear'] + 1.0) * scale, t['height'] * scale
+        self.group.solid(f'tree {kind}', x, y, spread, _cyl(t['trunk'] * scale + 0.08, trunk_top), trunk_top / 2)
+        self.group.solid(f'tree {kind}', x, y, spread, _cyl(reach, top - trunk_top - 0.6), (top + trunk_top) / 2 - 0.3)
+        self.count['trees'] += 1
+        return True
+
+    def bush(self, x, y, must=False):
+        kind = int(self.rng.integers(3))
+        count, size = [(3, 1.0), (2, 0.8), (4, 1.25)][kind]
+        if not is_clear(x, y, 2.2 * size):
+            if must:
+                raise ValueError(f'bush at ({x:.1f}, {y:.1f}) is too close to the route')
+            return
+        uri = mesh_file(f'bush_{kind}', lambda: _bush_mesh(30 + kind, count, size))
+        self.group.visual(uri, self.leaf_tints[self.rng.integers(len(self.leaf_tints))], x, y,
+                          float(self.rng.uniform(0, 6.28)), float(self.rng.uniform(0.8, 1.2)))
+        self.count['bushes'] += 1
+
+    def hedge(self, start, end, gaps=()):
+        """A hedge from start to end in stretches of about 8 m, without the gaps [(from, to)] given
+        as distances from the start; each stretch has a box collision."""
+        length = math.dist(start, end)
+        ux, uy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
+        yaw = math.atan2(uy, ux)
+        pieces, at = [], 0.0
+        for a, b in sorted(gaps) + [(length, length)]:
+            if a - at > 3.0:
+                pieces.append((at, a))
+            at = b
+        for a, b in pieces:
+            n = max(1, round((b - a) / 7.6))
+            step = (b - a) / n
+            for k in range(n):
+                d = a + (k + 0.5) * step
+                x, y = start[0] + ux * d, start[1] + uy * d
+                kind = int(self.rng.integers(2))
+                uri = mesh_file(f'hedge_{kind}', lambda: _hedge_mesh(20 + kind))
+                # stretches overlap a little and differ in height, so the hedge has no joints
+                scale = float(self.rng.uniform(0.9, 1.15)) * step / 7.6
+                self.group.visual(uri, self.leaf_tints[kind], x, y, yaw + math.pi * int(self.rng.integers(2)), scale)
+                self.group.solid('hedge', x, y, 0.0, _box((step, 1.3, 1.9)), 0.95, yaw)
+                for q in np.linspace(-step / 2, step / 2, 5):   # every part of the stretch keeps clear
+                    if not is_clear(x + ux * q, y + uy * q, 1.0):
+                        raise ValueError(f'hedge at ({x:.1f}, {y:.1f}) is too close to the route')
+                self.count['hedges'] += 1
+
+    def tree_line(self, start, end, kinds, spacing, bushes=0.5, jitter=1.5):
+        """Trees along a field boundary, with bushes between some of them."""
+        length = math.dist(start, end)
+        n = max(1, int(length // spacing))
+        for k in range(n + 1):
+            d = min(length, k * length / n + self.rng.uniform(-0.2, 0.2) * spacing)
+            x = start[0] + (end[0] - start[0]) * d / length + self.rng.normal(0, jitter)
+            y = start[1] + (end[1] - start[1]) * d / length + self.rng.normal(0, jitter)
+            self.tree(kinds[int(self.rng.integers(len(kinds)))], x, y, must=False)
+            if self.rng.uniform() < bushes:
+                self.bush(x + self.rng.uniform(-0.5, 0.5) * spacing, y + self.rng.uniform(-0.5, 0.5) * spacing)
+
+    def wood(self, x, y, radius, count):
+        """A small wood: trees and bushes scattered over a round patch."""
+        for _ in range(count):
+            r, a = radius * math.sqrt(self.rng.uniform()), self.rng.uniform(0, 6.28)
+            self.tree(('oak', 'lime', 'maple', 'oak')[int(self.rng.integers(4))], x + r * math.cos(a), y + r * math.sin(a),
+                      must=False)
+        for _ in range(count // 2):
+            r, a = radius * math.sqrt(self.rng.uniform()) * 1.15, self.rng.uniform(0, 6.28)
+            self.bush(x + r * math.cos(a), y + r * math.sin(a))
+
+
+def plants(variant):
+    """Hedges round the meadow of the course, single trees and bushes inside it at a safe distance
+    from the route, a row of poplars along the road, tree lines on field boundaries, small woods."""
+    p = Plants(variant)
+    x0, y0, x1, y1 = MEADOW
+    p.hedge((x0, y0), (x1, y0), gaps=[(44.0, 52.0)])            # south, with a field gate
+    p.hedge((x1, y0), (x1, y1), gaps=[(49.5, 58.5)])            # east, open where the track comes in
+    p.hedge((x1, y1), (x0, y1))
+    p.hedge((x0, y1), (x0, y0), gaps=[(92.0, 99.0)])
+    # single trees in the meadow: (kind, x, y, size)
+    for kind, x, y, scale in [('oak', -27, -14, 1.1), ('maple', -30, 12, 1.0), ('lime', -28, 38, 1.0),
+                              ('oak', -29, 71, 1.15), ('maple', -31, 97, 0.9), ('oak', -22, 107, 0.95),
+                              ('lime', 8, 108.5, 1.0), ('maple', 33, 109, 1.0), ('oak', 54, 106, 1.05),
+                              ('maple', 56, 77, 0.95), ('oak', 55.5, 52, 1.0), ('lime', 55, 9, 1.0),
+                              ('maple', 53, -4, 0.9), ('oak', 37, -17, 1.1), ('maple', 16, -20, 0.9),
+                              ('oak', -9, -18, 1.0), ('maple', 23.5, 24.5, 0.9), ('oak', 11.5, 81.5, 0.9)]:
+        p.tree(kind, x, y, scale)
+    for x, y in [(-25, -17), (-31, -8), (-32, 20), (-30, 33), (-25, 44), (-32, 60), (-26, 78), (-33, 90), (-28, 104),
+                 (-12, 109), (2, 110.5), (15, 109), (27, 110.5), (40, 110), (49, 109), (57, 99), (56.5, 88), (57, 70),
+                 (56, 60), (57, 44), (56.5, 37), (57, 18), (56, 2), (57, -12), (50, -21), (30, -21), (22, -19),
+                 (4, -21), (-3, -17), (-17, -21), (5, 80.5), (24, 82), (29, 81), (2.5, 59.5), (2.5, 56.5), (26.5, 26.0)]:
+        p.bush(x, y, must=True)
+    # the road: poplars on its far side, a hedge with bushes on this side of the next fields
+    for y in np.arange(-300, 301, 17.0):
+        p.tree('poplar', 81.5 + p.rng.normal(0, 0.3), y + p.rng.normal(0, 1.0))
+    p.tree_line((88, -200), (208, -200), ('oak', 'maple'), 24)
+    p.tree_line((88, -60), (208, -60), ('maple', 'lime'), 30, bushes=0.9)
+    p.tree_line((88, 90), (208, 90), ('oak', 'maple'), 26, bushes=0.9)
+    p.tree_line((210, -300), (210, 300), ('lime', 'oak', 'poplar'), 28)
+    # west and south of the meadow
+    p.tree_line((-170, -300), (-170, 300), ('oak', 'lime', 'maple'), 26)
+    p.tree_line((-168, -160), (59, -160), ('oak', 'maple', 'poplar'), 24, bushes=0.8)
+    p.tree_line((-168, 220), (59, 220), ('lime', 'oak'), 26, bushes=0.8)
+    p.tree_line((-100, 116), (-40, 116), ('maple',), 20, bushes=1.0)
+    p.tree_line((-100, -28), (-40, -28), ('maple', 'oak'), 22, bushes=1.0)
+    for x, y, radius, count in [(-112, 172, 26, 12), (150, -135, 28, 12), (-250, -70, 30, 12), (165, 200, 24, 10),
+                                (-105, -235, 28, 10), (20, 262, 26, 10), (262, 60, 28, 10)]:
+        p.wood(x, y, radius, count)
+    return p
+
+
+def _in_box(x, y, box, margin=0.0):
+    return box[0] - margin <= x <= box[2] + margin and box[1] - margin <= y <= box[3] + margin
+
+
+def _near_path(x, y, path, distance):
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
+        if math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) < distance:
+            return True
+    return False
+
+
+def ground_parts(variant):
+    """The ground of one world: fields, verges and the road as level patches side by side (none
+    overlap), then thin overlays a few centimetres higher: worn ground at doors and gateways, the
+    wheel ruts of the farm track, grass tufts in the meadow. One mesh per material."""
+    rng = np.random.default_rng(40)
+    patches = {kind: meshes.Mesh() for kind in COVER}
+
+    def put(kind, corners, turn=0.0, z=0.0):
+        tile = COVER[kind][1]
+        cos, sin = math.cos(turn), math.sin(turn)
+        if kind == 'road':
+            uvs = [((x - ROAD[0]) / tile, y / tile) for x, y in corners]
+        else:
+            uvs = [((x * cos + y * sin) / tile, (y * cos - x * sin) / tile) for x, y in corners]
+        patches[kind].flat([(*course.place(variant, x, y)[:2], z) for x, y in corners], uvs)
+
+    for (xa, xb), cuts, kinds in FIELD_COLUMNS:
+        for ya, yb, kind in zip(cuts, cuts[1:], kinds):
+            if kind != 'meadow':
+                put(kind, [(xa, ya), (xb, ya), (xb, yb), (xa, yb)], turn=float(rng.uniform(0, math.pi)))
+                continue
+            strips = round((xb - xa) / MOWN_STRIP)
+            for k in range(strips):
+                x0, x1 = xa + (xb - xa) * k / strips, xa + (xb - xa) * (k + 1) / strips
+                put('mown' if k % 2 else 'meadow', [(x0, ya), (x1, ya), (x1, yb), (x0, yb)])
+    for (cx, cy), radius in WORN:
+        # an uneven outline round the centre; the patch is a fan of triangles from its centre
+        angles = np.linspace(0, 2 * math.pi, 37)[:-1]
+        wave = sum(rng.uniform(0.03, 0.09) * np.sin(k * angles + rng.uniform(0, 6.28)) for k in (2, 3, 4))
+        rim = [(cx + radius * (0.9 + w) * math.cos(a), cy + radius * (0.9 + w) * math.sin(a)) for a, w in zip(angles, wave)]
+        put('worn', [(cx, cy)] + rim + rim[:1], turn=float(rng.uniform(0, 3)), z=0.015)
+
+    ruts = meshes.Mesh()
+    for path in (TRACK, TRACK_SPUR):
+        placed = [course.place(variant, x, y)[:2] for x, y in path]
+        for side in (0.8, -0.8):
+            ruts.strip(placed, 0.9, 3.6, 0.03, across=0.9, shift=side)
+
+    # grass tufts: low (under 0.5 m), without collision, lit like the ground under them
+    tufts = meshes.Mesh()
+    yard = (course.DELIVERY[0] - 8.5, course.DELIVERY[1] - 8.5, course.DELIVERY[0] + 8.5, course.DELIVERY[1] + 8.5)
+    b, a = course.BARN, course.ALLEY
+    keep_out = [yard, (b['x'] - 6, b['y'] - 10, b['x'] + 6, b['y'] + 10), (a['x'] - 11, a['y'] - 9, a['x'] + 11, a['y'] + 9),
+                (14, 68, 30, 80), (5, 62, 13, 73)]
+    spots = [(rng.uniform(MEADOW[0] + 2, MEADOW[2] - 2), rng.uniform(MEADOW[1] + 2, MEADOW[3] - 2)) for _ in range(90)]
+    made = 0
+    while made < 900:
+        cx, cy = spots[rng.integers(len(spots))]
+        x, y = cx + rng.normal(0, 3.5), cy + rng.normal(0, 3.5)
+        if (not _in_box(x, y, MEADOW, -1.5) or any(_in_box(x, y, box) for box in keep_out)
+                or min(math.dist((x, y), q) for q in ((0.0, 0.0), course.LANDING_PAD)) < 3.5
+                or _near_path(x, y, TRACK, 2.2) or _near_path(x, y, TRACK_SPUR, 2.2)):
+            continue
+        px, py = course.place(variant, x, y)[:2]
+        half = rng.integers(2) * 0.5
+        height, width = rng.uniform(0.30, 0.48), rng.uniform(0.55, 0.85)
+        turn = rng.uniform(0, math.pi)
+        for k in range(2):
+            c, s = math.cos(turn + k * math.pi / 2), math.sin(turn + k * math.pi / 2)
+            tufts.card((px, py, height / 2), (c * width / 2, s * width / 2, 0), (0, 0, height / 2),
+                       (half + 0.01, 0.0, half + 0.49, 0.98), (0.0, 0.0, 1.0))
+        made += 1
+
+    visuals = []
+    for kind, mesh in patches.items():
+        uri = mesh_file(f'ground_{variant}_{kind}', lambda: mesh)
+        visuals.append(f'<visual name="{kind}"><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
+                       f'{acg(COVER[kind][0], tint=COVER[kind][2])}</visual>')
+    uri = mesh_file(f'ground_{variant}_ruts', lambda: ruts)
+    visuals.append(f'<visual name="ruts"><cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
+                   f'<material><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular>'
+                   f'<pbr><metal><albedo_map>{TEX}/{RUTS}</albedo_map><roughness>0.95</roughness>'
+                   f'<metalness>0</metalness></metal></pbr></material></visual>')
+    uri = mesh_file(f'ground_{variant}_tufts', lambda: tufts)
+    visuals.append(f'<visual name="tufts"><cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
+                   f'<material><diffuse>0.82 0.88 0.68 1</diffuse><specular>0.03 0.03 0.03 1</specular>'
+                   f'<pbr><metal><albedo_map>{TEX}/{TUFTS}</albedo_map><roughness>0.9</roughness>'
+                   f'<metalness>0</metalness></metal></pbr></material></visual>')
+    return ''.join(visuals)
+
+
+def ground_model(variant):
+    return ('<model name="ground_plane"><static>true</static><link name="link">'
+            '<collision name="collision"><geometry><plane><normal>0 0 1</normal><size>1 1</size></plane></geometry>'
+            '<surface><friction><ode/></friction><bounce/><contact/></surface></collision>'
+            f'{ground_parts(variant)}</link></model>')
+
+
+def _power_line_meshes(spans=12, spacing=45.0, height=9.0, sag=0.9):
+    """Wooden poles with a cross-arm and three wires hanging between them, along the y axis."""
+    poles, wires = meshes.Mesh(), meshes.Mesh()
+    ys = [(k - spans / 2) * spacing for k in range(spans + 1)]
+    for y in ys:
+        poles.tube((0, y, 0), (0, y, height), 0.16, 0.11, 1.5, 8, closed=True)
+        poles.box((0, y, height - 0.55), (2.1, 0.12, 0.12), 1.5, skip_bottom=False)
+        for dx in (-0.9, 0.0, 0.9):
+            poles.tube((dx, y, height - 0.49), (dx, y, height - 0.27), 0.05, 0.04, 1.5, 6, closed=True)
+    for ya, yb in zip(ys, ys[1:]):
+        for dx in (-0.9, 0.0, 0.9):
+            line = [(dx, ya + (yb - ya) * t, height - 0.27 - sag * (1 - (2 * t - 1) ** 2)) for t in np.linspace(0, 1, 9)]
+            for q0, q1 in zip(line, line[1:]):
+                wires.tube(q0, q1, 0.03, 0.03, 1.0, 3)
+    return poles, wires, ys
+
+
+def power_line(variant):
+    """A low-voltage line along the road, outside the meadow of the course."""
+    ys = _power_line_meshes()[2]
+    poles = mesh_file('power_poles', lambda: _power_line_meshes()[0])
+    wires = mesh_file('power_wires', lambda: _power_line_meshes()[1])
+    for y in ys:
+        if not is_clear(POWER_LINE_X, y, 1.2):
+            raise ValueError('power line too close to the route')
+    cols = [((0, y, 4.5, 0, 0, 0), _cyl(0.16, 9.0)) for y in ys]
+    wire = ('<link name="wires"><visual name="v"><cast_shadows>false</cast_shadows>'
+            f'<geometry><mesh><uri>{wires}</uri></mesh></geometry>{material((0.06, 0.06, 0.07))}</visual></link>')
+    return model('power_line', variant, POWER_LINE_X, 0, 0,
+                 [mesh_link('poles', (0, 0, 0, 0, 0, 0), poles, acg('Bark014'), cols), wire])
+
+
+def countryside(variant):
+    """Farmhouses along the road, barns with silos and hay bales in the fields around the meadow
+    (scenery only, far from the route)."""
     rng = np.random.default_rng(77)
     parts = []
-    for i, (x, y) in enumerate([(-120, 40), (110, -60), (60, 150), (-80, -150), (150, 110)]):
+    houses = [(98, -178), (101, -151), (97, -124), (100, -97), (98, 148), (101, 176), (97, 204), (-95, -192), (-122, -186)]
+    for i, (x, y) in enumerate(houses):
+        w, d, h = rng.uniform(7, 10), rng.uniform(9, 14), rng.choice([3.5, 4.0, 6.5])
+        yaw = math.pi / 2 + rng.normal(0, 0.06) if x > 0 else rng.uniform(0, math.pi)
+        parts.append(model(f'house_{i}', variant, x, y, yaw, house_links(w, d, h)))
+    bales = Group('field_bales', variant)
+    bale, straw = mesh_file('bale', _bale_mesh), acg('ThatchedRoof001A')
+
+    def put_bale(x, y):
         yaw = float(rng.uniform(0, math.pi))
-        parts.append(model(f'far_barn_{i}', 'a', x, y, yaw, barn_links(9, 16, 4.5)))
-        parts.append(model(f'far_silo_{i}', 'a', x + 10 * math.cos(yaw), y + 10 * math.sin(yaw), 0,
-                           silo_links(2.2, 10)))
-        for k in range(6):
-            bx, by = x + rng.uniform(-30, 30), y + rng.uniform(-30, 30)
-            if abs(bx) > COURSE_BOX[0] + 5 or abs(by) > COURSE_BOX[1] + 5:
-                parts.append(round_bale(f'far_bale_{i}_{k}', 'a', bx, by, float(rng.uniform(0, math.pi))))
-    return ''.join(parts)
+        bales.visual(bale, straw, x, y, yaw, z=0.75)
+        bales.solid('bale', x, y, 0.9, _box((1.5, 1.2, 1.5)), 0.75, yaw)
+
+    for i, (x, y) in enumerate([(-110, 40), (150, -20), (-62, 182), (-95, -120), (160, 150)]):
+        yaw = float(rng.uniform(0, math.pi))
+        parts.append(model(f'far_barn_{i}', variant, x, y, yaw, barn_links(9, 16, 4.5)))
+        parts.append(model(f'far_silo_{i}', variant, x + 10 * math.cos(yaw), y + 10 * math.sin(yaw), 0, silo_links(2.2, 10)))
+        for _ in range(5):
+            r, a = rng.uniform(14, 30), rng.uniform(0, 6.28)
+            put_bale(x + r * math.cos(a), y + r * math.sin(a))
+    for _ in range(26):                     # bales left on the stubble field south of the meadow
+        put_bale(rng.uniform(MEADOW[0] + 8, MEADOW[2] - 8), rng.uniform(-150, MEADOW[1] - 8))
+    # the field gate in the south hedge of the meadow
+    gate = Group('field_gate', variant)
+    gate.visual(mesh_file('fence_8', lambda: fence_mesh(8.0)), acg('Planks040'), 12.0, MEADOW[1], 0.0)
+    gate.solid('field gate', 12.0, MEADOW[1], 0.0, _box((8.0, 0.12, 1.3)), 0.65)
+    return ''.join(parts) + bales.sdf() + gate.sdf()
 
 
 def pad_cones(prefix, x, y):
@@ -433,10 +1041,9 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
     <atmosphere type="adiabatic"/>
     <scene>
       <grid>false</grid>
-      <ambient>0.52 0.53 0.56 1</ambient>
+      <ambient>0.38 0.40 0.45 1</ambient>
       <background>0.56 0.72 0.90 1</background>
       <shadows>true</shadows>
-      <sky/>
     </scene>
     <light type="directional" name="sunUTC">
       <pose>0 0 500 0 0 0</pose>
@@ -446,6 +1053,24 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
       <diffuse>1.0 0.95 0.86 1</diffuse>
       <specular>0.35 0.33 0.30 1</specular>
       <attenuation><range>2000</range><linear>0</linear><constant>1</constant><quadratic>0</quadratic></attenuation>
+    </light>
+    <!-- light of the sky from above and light thrown back from the side away from the sun, both without
+         shadows: the shaded sides of trees and buildings keep their form (the ambient light alone is flat) -->
+    <light type="directional" name="sky_light">
+      <pose>0 0 500 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>0.30</intensity>
+      <direction>0 0 -1</direction>
+      <diffuse>0.80 0.88 1.0 1</diffuse>
+      <specular>0 0 0 1</specular>
+    </light>
+    <light type="directional" name="fill_light">
+      <pose>0 0 500 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>0.22</intensity>
+      <direction>0.40 -0.45 -0.45</direction>
+      <diffuse>1.0 0.97 0.90 1</diffuse>
+      <specular>0 0 0 1</specular>
     </light>
     <!-- open meadow near Zubra, south-east of Lviv (satellite check 10 Dec 2026); the simulated GPS
          and the QGroundControl map use this place -->
@@ -462,7 +1087,9 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
 def make_world(variant, level):
     name = course.world_name(variant, level)
     lvl = course.LEVELS[level]
-    parts = [WORLD_HEAD.format(name=name), ground_model(), scenery(), far_farms(), farm(variant)]
+    greenery = plants(variant)
+    parts = [WORLD_HEAD.format(name=name), sky_model(SUN_U), ground_model(variant), greenery.group.sdf(),
+             power_line(variant), countryside(variant), crop_rows(variant), farm(variant), farm_extras(variant)]
     parts.append(pad_model('pad_start', 0, 0, 'pad_start.png'))
     parts.append(pad_model('pad_land', *course.landing_pad(variant), 'pad_land.png'))
     parts.append(pad_cones('start', 0, 0))
@@ -475,11 +1102,17 @@ def make_world(variant, level):
     parts.append('\n  </world>\n</sdf>\n')
     WORLDS.mkdir(exist_ok=True)
     (WORLDS / f'{name}.sdf').write_text(''.join(parts))
-    return name
+    return name, greenery.count
+
+
+SUN_U = 0.5
 
 
 def main():
+    global SUN_U
     make_textures()
+    make_foliage_textures()
+    SUN_U = make_sky_texture()
     for old in MESHES.glob('*.obj'):            # meshes of an earlier layout are not kept
         old.unlink()
     (HERE / 'models' / 'course_assets' / 'model.config').write_text(

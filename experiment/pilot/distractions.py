@@ -7,28 +7,31 @@ perceive it), a required response and an outcome: success, wrong, late or missed
 from dataclasses import dataclass, field
 import math
 
-# Measured flights. level: (fewest, most, types, minimum gap in s)
+# Events are placed along the route, not on the clock (decided 13 Dec 2026): an event starts when
+# the pilot reaches its point of the route. Every pilot then gets all events of a flight whatever
+# the speed; on the clock a fast pilot landed before the late events came.
+# Measured flights. level: (fewest, most, types, minimum gap along the route in m)
 SCHEDULE = {
-    'easy': (1, 2, ['D1', 'D2', 'D6', 'D8'], 30.0),
-    'medium': (3, 4, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 20.0),
-    'hard': (6, 7, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 12.0),
+    'easy': (1, 2, ['D1', 'D2', 'D6', 'D8'], 60.0),
+    'medium': (3, 4, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 35.0),
+    'hard': (6, 7, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 20.0),
 }
 # D9 (video interference) is drawn separately: (fewest, most) per flight
 INTERFERENCE = {'easy': (0, 1), 'medium': (1, 2), 'hard': (2, 3)}
-INTERFERENCE_GAP = 8.0  # s between a D9 onset and any other onset
+INTERFERENCE_GAP = 12.0     # m of route between a D9 and any other event
 # D3 (airspace advisory) was dropped on 10 Dec 2026 by the author: ignoring it had no effect on the flight
-FIRST_ONSET = 15.0      # s after the hand-over to the pilot
-WINDOW = 150.0          # s within which onsets are drawn (a flight of the course takes about 3 minutes)
+ROUTE_FIRST, ROUTE_LAST = 0.05, 0.80    # events lie in this part of the route (the gates end at about 0.78)
+MIN_ONSET_GAP = 5.0         # s: a fast pilot does not get two events at once
 CALLSIGN = 'Drone one'
 
 # Training (decided 13 Dec 2026). Drills teach one group of events each on the easy course:
-# (onset s after the hand-over, type, hint shown). An event with a hint shows what happened and
+# (point of the route in m, type, hint shown). An event with a hint shows what happened and
 # which button answers it; the later ones of a drill come without it. Every answer gets feedback.
 DRILLS = {
     1: [],                                                              # flying only
-    2: [(12, 'D8', True), (30, 'D9', True), (50, 'D8', False), (68, 'D9', False), (88, 'D1', True)],   # alarms
-    3: [(12, 'D2', True), (36, 'D4', True), (60, 'D5', True), (84, 'D2', False), (108, 'D4', False)],  # radio
-    4: [(12, 'D6', True), (30, 'D6', True), (48, 'D6', False)],                                          # targets
+    2: [(20, 'D8', True), (55, 'D9', True), (90, 'D1', True), (125, 'D8', False), (160, 'D9', False)],  # alarms
+    3: [(20, 'D2', True), (60, 'D4', True), (100, 'D5', True), (140, 'D2', False), (180, 'D4', False)],  # radio
+    4: [(20, 'D6', True), (60, 'D6', True), (100, 'D6', False)],                                           # targets
 }
 DRILL_TITLES = {
     1: ('DRILL 1: FLYING', 'Fly through gates 1 to 3, then come back and land on the H pad'),
@@ -47,8 +50,60 @@ ALT_BANDS = [(-math.inf, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2
 # device in use (gamepad or keyboard).
 BUTTONS = {
     'pad': {'ack': 'RB', 'spot': 'LB', 'bands': 'D-pad  DOWN below 3 m   RIGHT 3 to 5 m   UP above 5 m',
-            'land': 'View button'},
-    'keys': {'ack': 'SPACE', 'spot': 'F', 'bands': 'keys  1 below 3 m   2 3 to 5 m   3 above 5 m', 'land': 'L'},
+            'band': ('D-pad DOWN', 'D-pad RIGHT', 'D-pad UP'), 'land': 'View button',
+            'takeoff': 'the Menu button (three lines)', 'land_long': 'the View button (two squares)',
+            'climb': 'Left stick', 'fly': 'Right stick', 'view': 'Y', 'restart': 'X twice',
+            'band_long': 'the D-pad (the cross on the left side): DOWN if ALT is below 3 m, RIGHT if it is '
+                         '3 to 5 m, UP if it is above 5 m. Example: ALT 4.2 m, press RIGHT'},
+    'keys': {'ack': 'SPACE', 'spot': 'F', 'bands': 'keys  1 below 3 m   2 3 to 5 m   3 above 5 m',
+             'band': ('key 1', 'key 2', 'key 3'), 'land': 'L',
+             'takeoff': 'T', 'land_long': 'L', 'climb': 'W, S and A, D', 'fly': 'Arrow keys', 'view': 'V',
+             'restart': 'R twice',
+             'band_long': 'the number keys: 1 if ALT is below 3 m, 2 if it is 3 to 5 m, 3 if it is above 5 m. '
+                          'Example: ALT 4.2 m, press 2'},
+}
+# Briefing shown in the pilot window before the take-off of a training flight.
+BRIEFINGS = {
+    1: ('DRILL 1: FLYING', [
+        'Take off with {takeoff}. The drone climbs by itself to about 2.5 m, then you have control.',
+        '{climb}: up and down to climb and descend, left and right to turn the drone.',
+        '{fly}: forward, back and sideways. Let go of the sticks and the drone stops and hovers.',
+        'Fly through gates 1, 2 and 3 in order. The next gate is named at the top of the screen.',
+        'Then turn back, fly over the H pad and land with {land_long}.',
+        '{view} switches between the drone camera and a view from behind. After a crash: {restart}.']),
+    2: ('DRILL 2: ALARMS', [
+        'Fly the gates as before. Three kinds of alarm will appear. All three are answered with one button: {ack}.',
+        'LINK ALARM: the LINK value in the top right corner turns red and beeps. Press {ack}.',
+        'VIDEO INTERFERENCE: the picture turns to static for a few seconds. Keep the drone steady and press '
+        '{ack}, during it or up to 5 s after the picture is back.',
+        'LOW BATTERY: a red banner and a spoken warning. Press {ack}.',
+        'The first alarm of each kind comes with a hint on the screen, the later ones without.',
+        'An alarm that is not answered within about 10 s costs you the picture or the control for a few seconds.',
+        'When the screen says DRILL COMPLETE, land with {land_long}.']),
+    3: ('DRILL 3: RADIO', [
+        'Control calls you by voice. The text of the call is also in the radio box, bottom right. Three calls:',
+        'REPORT ALTITUDE: look at ALT in the top left corner and answer with {band_long}.',
+        'HOLD POSITION: let go of both sticks at once and hover until Control says "resume" (about 5 s). '
+        'No button.',
+        'SKIP GATE: that gate is closed. Fly past it beside or above, not through it, and go on to the next '
+        'gate. No button.',
+        'The first call of each kind comes with a hint on the screen, the later ones without.',
+        'A wrong or missing answer locks your sticks for 5 s.',
+        'When the screen says DRILL COMPLETE, land with {land_long}.']),
+    4: ('DRILL 4: TARGETS', [
+        'Fly the gates as before. From time to time a pink ball appears ahead of the drone for about 6 s.',
+        'As soon as you see it, press {spot}. You do not have to fly to it.',
+        'A ball you miss is shown once more a few seconds later.',
+        'When the screen says DRILL COMPLETE, land with {land_long}.']),
+    'practice': ('PRACTICE FLIGHT', [
+        'A full flight: gates 1 to 12 in order. Gate 4 is inside the barn (in through one door, out through '
+        'the other), gate 9 is in the alley between two sheds.',
+        'After gate 12 deliver the load: land on the yellow DROP pad in the farm yard, wait for DELIVERED '
+        '(3 s), take off again and land on the H pad.',
+        'Alarms: press {ack}.   Target (pink ball): press {spot}.',
+        'Report altitude: {band_long}.',
+        'Hold position: let go of the sticks until "resume".   Skip gate: fly past it, not through it.',
+        'No hints in this flight. After a wrong or missed answer the screen says what the answer was.']),
 }
 HINTS = {
     'D1': ('LOW BATTERY WARNING', 'Acknowledge it: press {ack}'),
@@ -70,11 +125,12 @@ REMINDERS = {
 }
 
 
-def plan(level, phase, stage, rng):
-    """Onset offsets (s after hand-over), types and hint flags for one flight."""
+def plan(level, phase, stage, rng, route_m):
+    """Points of the route (m from the start), types and hint flags of the events of one flight."""
     if phase == 'drill':
-        return [(float(t), kind, hint) for t, kind, hint in DRILLS[stage]]
+        return [(float(at), kind, hint) for at, kind, hint in DRILLS[stage]]
     lo, hi, pool, gap = SCHEDULE[level]
+    first, last = ROUTE_FIRST * route_m, ROUTE_LAST * route_m
     if phase == 'practice' and stage in PRACTICE:
         kinds = [k for k in PRACTICE[stage] if k != 'D9']
         n_noise = PRACTICE[stage].count('D9')
@@ -84,27 +140,27 @@ def plan(level, phase, stage, rng):
         # more events than types: the extra ones repeat a type, but the battery fails only once
         kinds += [str(k) for k in rng.choice([k for k in pool if k != 'D1'], size=n - len(kinds))]
         n_noise = int(rng.integers(INTERFERENCE[level][0], INTERFERENCE[level][1] + 1))
-    times = _draw_times(len(kinds), gap, rng)
-    events = list(zip(times, kinds))
-    # interference is drawn after the others and kept INTERFERENCE_GAP away from every onset
+    points = _draw_points(len(kinds), first, last, gap, rng)
+    events = list(zip(points, kinds))
+    # interference is drawn after the others and kept INTERFERENCE_GAP away from every event
     for _ in range(n_noise):
-        taken = [t for t, _ in events]
+        taken = [at for at, _ in events]
         for _ in range(1000):
-            t = float(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW))
-            if all(abs(t - u) >= INTERFERENCE_GAP for u in taken):
-                events.append((t, 'D9'))
+            at = float(rng.uniform(first, last))
+            if all(abs(at - u) >= INTERFERENCE_GAP for u in taken):
+                events.append((at, 'D9'))
                 break
-    return [(t, kind, False) for t, kind in sorted(events)]
+    return [(at, kind, False) for at, kind in sorted(events)]
 
 
-def _draw_times(n, gap, rng):
+def _draw_points(n, first, last, gap, rng):
     if n == 0:
         return []
-    for _ in range(5000):
-        times = sorted(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW, size=n))
-        if all(b - a >= gap for a, b in zip(times, times[1:])):
-            return [float(t) for t in times]
-    return [FIRST_ONSET + i * gap for i in range(n)]
+    for _ in range(20000):
+        points = sorted(rng.uniform(first, last, size=n))
+        if all(b - a >= gap for a, b in zip(points, points[1:])):
+            return [float(at) for at in points]
+    return [first + i * (last - first) / n for i in range(n)]
 
 
 def feedback(d, device):
@@ -127,7 +183,8 @@ def feedback(d, device):
 class Distraction:
     """Base: one presented distraction and its result."""
     kind: str
-    planned: float                       # planned offset after hand-over, s
+    planned: float                       # point of the route where it starts, m from the start pad
+    due: float | None = None             # host time instead of a point (an event added as a consequence)
     index: int = 0
     variant: str = ''
     prompt: str = ''
@@ -191,7 +248,7 @@ class Distraction:
     def record(self):
         return {
             'index': self.index, 'kind': self.kind, 'variant': self.variant, 'prompt': self.prompt,
-            'required': self.required, 'planned_offset_s': round(self.planned, 2),
+            'required': self.required, 'planned_route_m': round(self.planned, 1),
             'issued': self.issued, 'onset': self.onset,
             'response_time_s': None if self.response_time is None else round(self.response_time, 3),
             'response_value': self.response_value, 'outcome': self.outcome, 'consequence': self.penalized,
@@ -489,12 +546,14 @@ class Context:
 
 
 class DistractionManager:
-    def __init__(self, level, phase, stage, rng, ctx, recorder):
+    def __init__(self, level, phase, stage, rng, ctx, recorder, route_m):
         self.ctx, self.recorder = ctx, recorder
+        self.progress = 0.0                 # m of route flown, from the flight bridge
+        self._last_onset = 0.0
         # training: a drill coaches every event, a practice flight only the errors
         self.coaching = {'drill': 'all', 'practice': 'errors'}.get(phase)
         self.pending = []
-        for i, (offset, kind, hint) in enumerate(plan(level, phase, stage, rng)):
+        for i, (offset, kind, hint) in enumerate(plan(level, phase, stage, rng, route_m)):
             cls = FACTORY[kind]
             kw = {'planned': offset, 'index': i + 1, 'hint': hint}
             self.pending.append(cls(rng=rng, **kw) if cls in (Airspace, Interference) else cls(**kw))
@@ -510,17 +569,23 @@ class DistractionManager:
         if self.t0 is None:
             self.t0 = now
 
-    def update(self, now, state_snapshot):
+    def _due(self, d, now):
+        return now >= d.due if d.due is not None else self.progress >= d.planned
+
+    def update(self, now, state_snapshot, progress):
+        """progress: metres of the route the pilot has flown (never decreases)."""
         if self.t0 is None:
             return
         self.ctx.now = now
+        self.progress = progress
         radio_busy = any(d.kind in ('D2', 'D3', 'D4', 'D5') for d in self.active)
-        while self.pending and now - self.t0 >= self.pending[0].planned:
+        while self.pending and self._due(self.pending[0], now) and now - self._last_onset >= MIN_ONSET_GAP:
             d = self.pending[0]
             if radio_busy and d.kind in ('D2', 'D3', 'D4', 'D5'):
                 break                                   # one radio exchange at a time
             self.pending.pop(0)
-            d.state_at_onset = state_snapshot
+            self._last_onset = now
+            d.state_at_onset = {**state_snapshot, 'route_m': round(progress, 1)}
             d.start(self.ctx)
             self.recorder.event('distraction_start', index=d.index, kind=d.kind, variant=d.variant, prompt=d.prompt)
             if not d.done:
@@ -545,11 +610,10 @@ class DistractionManager:
     def _retask(self, kind, delay):
         """A consequence that adds one more distraction of a kind (a target shown again)."""
         self.count += 1
-        offset = self.ctx.now - self.t0 + delay
-        d = Target(planned=offset, index=self.count, retry=True) if kind == 'D6' else FACTORY[kind](planned=offset, index=self.count)
-        self.pending.append(d)
-        self.pending.sort(key=lambda x: x.planned)
-        self.recorder.event('distraction_added', index=d.index, kind=kind, planned_offset_s=round(offset, 2))
+        kw = {'planned': self.progress, 'due': self.ctx.now + delay, 'index': self.count}
+        d = Target(retry=True, **kw) if kind == 'D6' else FACTORY[kind](**kw)
+        self.pending.insert(0, d)                       # by time, ahead of the events placed on the route
+        self.recorder.event('distraction_added', index=d.index, kind=kind, delay_s=delay)
 
     def respond(self, now, action):
         if self.t0 is None:                             # before the hand-over: the pilot tries the buttons

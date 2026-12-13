@@ -9,8 +9,19 @@ __CSS__
 </style>
 </head>
 <body>
+<header class="top">
+  <div class="wrap bar">
+    <h1 id="title">Recordings</h1>
+    <nav id="nav" aria-label="Sections">
+      <button type="button" data-to="overview">Overview</button>
+      <button type="button" data-to="flights">Flights</button>
+      <button type="button" data-to="signals">Signals</button>
+      <button type="button" data-to="flight">Flight map</button>
+      <button type="button" data-to="controls">Controls</button>
+    </nav>
+  </div>
+</header>
 <div class="wrap">
-  <h1 id="title">Recordings</h1>
   <div class="privacy"><b>Private.</b><span>This page and the clips in its <code>clips</code> folder show a person's
     face and their answers. They stay on this computer and must not be shared or published without that person's
     consent.</span></div>
@@ -26,6 +37,10 @@ window.addEventListener('error', function (e) {      // a failed script is said 
   p.textContent = 'The page script failed: ' + (e.message || 'error') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '') + '. Run python -m opstate.report again; if it stays, the data has a form the page does not expect.';
   document.getElementById('main').before(p);
   (window.REPORT_ERRORS = window.REPORT_ERRORS || []).push(e.message);
+});
+document.getElementById('nav').addEventListener('click', function (e) {     // the hash holds the selection, so no anchors
+  var target = e.target.dataset && document.getElementById(e.target.dataset.to);
+  if (target) target.scrollIntoView({behavior: 'smooth', block: 'start'});
 });
 window.REPORT = {data: {}, loaded: function (id, rec) { this.data[id] = rec; if (this.onload) this.onload(id); }};</script>
 <script src="data/index.js"></script>

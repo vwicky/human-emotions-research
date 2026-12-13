@@ -24,7 +24,7 @@ import cv2
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
+    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGraphicsDropShadowEffect, QGridLayout,
     QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
     QScrollArea, QSlider, QStackedWidget, QStyle, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -41,44 +41,71 @@ RECORDINGS = EXPERIMENT.parent / 'recordings'
 RESEARCH_PYTHON = EXPERIMENT.parent / 'research' / '.venv' / 'bin' / 'python'    # extraction and report
 POLL_MS = 500
 
-# Light theme (asked for by the author, 13 Dec 2026). ACCENT fills buttons and slider handles;
-# ACCENT_TEXT is its darker step for text on the light background.
-ACCENT = '#ff961e'
-ACCENT_TEXT = '#b45309'
-TEXT, DIM, FAINT = '#1a1d22', '#5f6672', '#9aa1ab'
-PAGE, CARD, LINE = '#f4f5f7', '#ffffff', '#d9dde3'
+# Light theme (asked for by the author, 13 Dec 2026), one look with the report page: a blue accent
+# on white cards over a pale page. The system font is used (no family is named).
+ACCENT = '#1f6fd0'
+ACCENT_DARK = '#1859a8'
+ACCENT_SOFT = '#e8f1fc'
+ACCENT_TEXT = ACCENT_DARK
+TEXT, DIM, FAINT = '#16191d', '#5b6370', '#a2a9b3'
+PAGE, CARD, LINE = '#f4f6f9', '#ffffff', '#dfe3e9'
 STYLE = f"""
-* {{ font-family: 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', sans-serif; font-size: 15px; color: {TEXT}; }}
+* {{ font-size: 15px; color: {TEXT}; }}
 QMainWindow, QWidget#page {{ background: {PAGE}; }}
-QLabel#title {{ font-size: 28px; font-weight: 600; }}
+QWidget#header {{ background: {CARD}; border-bottom: 1px solid {LINE}; }}
+QLabel#brand {{ font-size: 15px; font-weight: 600; }}
+QLabel#user {{ color: {ACCENT_DARK}; background: {ACCENT_SOFT}; border-radius: 11px; padding: 3px 12px; font-weight: 600; }}
+QLabel#step {{ color: {FAINT}; padding: 4px 2px; }}
+QLabel#stepNow {{ color: {ACCENT_DARK}; font-weight: 600; padding: 4px 2px; border-bottom: 2px solid {ACCENT}; }}
+QLabel#stepDone {{ color: {DIM}; padding: 4px 2px; }}
+QLabel#title {{ font-size: 30px; font-weight: 650; }}
 QLabel#subtitle {{ font-size: 17px; color: {DIM}; }}
 QLabel#dim {{ color: {DIM}; }}
-QLabel#status {{ font-size: 17px; color: {ACCENT_TEXT}; }}
+QLabel#status {{ font-size: 16px; color: {ACCENT_TEXT}; }}
 QLabel#big {{ font-size: 44px; font-weight: 600; }}
-QFrame#card {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 12px; }}
-QPushButton {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 9px 18px; }}
-QPushButton:hover {{ background: #eceef1; }}
-QPushButton:disabled {{ color: {FAINT}; background: #eceef1; border-color: {LINE}; }}
-QPushButton#primary {{ background: {ACCENT}; color: #14110c; border: none; font-weight: 600; }}
-QPushButton#primary:hover {{ background: #ffa940; }}
-QPushButton#primary:disabled {{ background: #f3dfc6; color: #a08a70; }}
-QPushButton#kss {{ text-align: left; padding: 11px 16px; }}
-QPushButton#kss:checked {{ background: {ACCENT}; color: #14110c; border-color: {ACCENT}; }}
-QComboBox {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 7px 10px; min-width: 140px; }}
-QComboBox QAbstractItemView {{ background: {CARD}; selection-background-color: #e6e9ed; selection-color: {TEXT}; }}
-QPlainTextEdit {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 6px; }}
-QPushButton#choice {{ text-align: left; padding: 16px 20px; font-size: 16px; }}
+QLabel#section {{ font-size: 13px; font-weight: 600; color: {DIM}; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; }}
+QFrame#choice {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 14px; }}
+QFrame#choice[hover="true"] {{ border: 1px solid {ACCENT}; background: #fbfdff; }}
+QFrame#choice[main="true"] {{ background: {ACCENT}; border: 1px solid {ACCENT}; }}
+QFrame#choice[main="true"][hover="true"] {{ background: {ACCENT_DARK}; border: 1px solid {ACCENT_DARK}; }}
+QFrame#choice[off="true"] {{ background: #eceff3; border: 1px solid {LINE}; }}
+QLabel#choiceTitle {{ font-size: 19px; font-weight: 650; background: transparent; }}
+QLabel#choiceText {{ color: {DIM}; background: transparent; }}
+QPushButton {{ background: {CARD}; border: 1px solid #c9ced6; border-radius: 9px; padding: 9px 18px; }}
+QPushButton:hover {{ background: #eef1f5; }}
+QPushButton:disabled {{ color: {FAINT}; background: #eceff3; border-color: {LINE}; }}
+QPushButton#primary {{ background: {ACCENT}; color: #ffffff; border: none; font-weight: 600; padding: 10px 22px; }}
+QPushButton#primary:hover {{ background: {ACCENT_DARK}; }}
+QPushButton#primary:disabled {{ background: #c3d6ee; color: #f2f6fb; }}
+QPushButton#kss {{ text-align: left; padding: 12px 18px; border-radius: 10px; }}
+QPushButton#kss:hover {{ border-color: {ACCENT}; }}
+QPushButton#kss:checked {{ background: {ACCENT}; color: #ffffff; border-color: {ACCENT}; font-weight: 600; }}
+QComboBox {{ background: {CARD}; border: 1px solid #c9ced6; border-radius: 9px; padding: 8px 12px; min-width: 140px; font-size: 16px; }}
+QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox QAbstractItemView {{ background: {CARD}; selection-background-color: {ACCENT_SOFT}; selection-color: {TEXT}; }}
+QPlainTextEdit {{ background: {CARD}; border: 1px solid #c9ced6; border-radius: 9px; padding: 6px; }}
+QPlainTextEdit:focus {{ border: 1px solid {ACCENT}; }}
+QCheckBox, QRadioButton {{ spacing: 9px; padding: 3px 0; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 18px; height: 18px; }}
-QTableWidget {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 10px; gridline-color: #e6e9ed; }}
-QHeaderView::section {{ background: {CARD}; color: {DIM}; border: none; border-bottom: 1px solid {LINE}; padding: 6px; }}
-QTableWidget::item {{ padding: 4px; }}
+QTableWidget {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 12px; gridline-color: #edf0f3; }}
+QHeaderView::section {{ background: {CARD}; color: {DIM}; border: none; border-bottom: 1px solid {LINE}; padding: 8px 6px;
+                        font-size: 13px; font-weight: 600; }}
+QTableWidget::item {{ padding: 5px; }}
 QScrollArea {{ border: none; background: transparent; }}
-QSlider::groove:horizontal {{ height: 6px; background: #d3d8df; border-radius: 3px; }}
-QSlider::sub-page:horizontal {{ background: #d3d8df; border-radius: 3px; }}
-QSlider::handle:horizontal {{ width: 22px; height: 22px; margin: -8px 0; border-radius: 11px; background: {ACCENT}; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: #c9ced6; border-radius: 4px; min-height: 30px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QSlider::groove:horizontal {{ height: 8px; background: #dde1e7; border-radius: 4px; }}
+QSlider::sub-page:horizontal {{ background: #dde1e7; border-radius: 4px; }}
+QSlider[touched="true"]::sub-page:horizontal {{ background: #9cc3f0; border-radius: 4px; }}
+QSlider::handle:horizontal {{ width: 20px; height: 20px; margin: -8px 0; border-radius: 12px; background: {ACCENT};
+                             border: 2px solid #ffffff; }}
 QSlider[touched="false"]::handle:horizontal {{ background: transparent; border: none; }}
 QMessageBox {{ background: {PAGE}; }}
 """
+STEPS = ['Камера', 'Сонливість', 'Спокій', 'Польоти', 'Опитування', 'Звіт']
+PAGE_STEP = {'camera': 0, 'kss': 1, 'rest': 2, 'flight': 3, 'rating': 3, 'result': 3, 'questions': 4, 'done': 5}
 
 
 def label(text, name=None, wrap=False):
@@ -101,18 +128,82 @@ def page():
     w = QWidget()
     w.setObjectName('page')
     lay = QVBoxLayout(w)
-    lay.setContentsMargins(48, 36, 48, 36)
-    lay.setSpacing(14)
+    lay.setContentsMargins(56, 34, 56, 34)
+    lay.setSpacing(16)
     return w, lay
+
+
+def soften(widget):
+    """A soft shadow under a card."""
+    shadow = QGraphicsDropShadowEffect(widget)
+    shadow.setBlurRadius(28)
+    shadow.setOffset(0, 4)
+    shadow.setColor(QColor(20, 40, 80, 22))
+    widget.setGraphicsEffect(shadow)
+    return widget
 
 
 def card():
     f = QFrame()
     f.setObjectName('card')
     lay = QVBoxLayout(f)
-    lay.setContentsMargins(22, 18, 22, 18)
+    lay.setContentsMargins(24, 20, 24, 20)
     lay.setSpacing(10)
-    return f, lay
+    return soften(f), lay
+
+
+class ChoiceCard(QFrame):
+    """A large clickable card with a title and a line of text (the two ways on from the first page)."""
+
+    def __init__(self, title, text, on_click, main=False):
+        super().__init__()
+        self.setObjectName('choice')
+        self.setProperty('main', main)
+        self.setProperty('hover', False)
+        self.setProperty('off', False)
+        self.on_click = on_click
+        self.main = main
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(6)
+        self.title = label(title, 'choiceTitle')
+        self.text = label(text, 'choiceText', wrap=True)
+        lay.addWidget(self.title)
+        lay.addWidget(self.text)
+        lay.addStretch(1)
+        self.setMinimumHeight(118)
+        self.setCursor(Qt.PointingHandCursor)
+        soften(self)
+        self._paint()
+
+    def _paint(self):
+        on = self.isEnabled()
+        white = self.main and on
+        self.title.setStyleSheet(f'color: {"#ffffff" if white else (TEXT if on else FAINT)};')
+        self.text.setStyleSheet(f'color: {"#dbe9fb" if white else (DIM if on else FAINT)};')
+        self.setProperty('off', not on)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def set_text(self, text):
+        self.text.setText(text)
+
+    def setEnabled(self, on):
+        super().setEnabled(on)
+        self.setCursor(Qt.PointingHandCursor if on else Qt.ArrowCursor)
+        self._paint()
+
+    def enterEvent(self, event):
+        self.setProperty('hover', self.isEnabled())
+        self._paint()
+
+    def leaveEvent(self, event):
+        self.setProperty('hover', False)
+        self._paint()
+
+    def mouseReleaseEvent(self, event):
+        if self.isEnabled() and self.rect().contains(event.position().toPoint()):
+            self.on_click()
 
 
 # ---------------------------------------------------------------- rating slider
@@ -277,7 +368,27 @@ class SessionWindow(QMainWindow):
         self.post_steps = []
 
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
+        self.header = QWidget()
+        self.header.setObjectName('header')
+        self.header.setAttribute(Qt.WA_StyledBackground, True)
+        head = QHBoxLayout(self.header)
+        head.setContentsMargins(56, 12, 56, 10)
+        head.setSpacing(14)
+        head.addWidget(label('Сесія польотів', 'brand'))
+        self.user_chip = label('', 'user')
+        head.addWidget(self.user_chip)
+        head.addStretch(1)
+        self.step_labels = [label(text, 'step') for text in STEPS]
+        for step in self.step_labels:
+            head.addWidget(step)
+        body = QWidget()
+        body.setObjectName('page')
+        column = QVBoxLayout(body)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self.header)
+        column.addWidget(self.stack, 1)
+        self.setCentralWidget(body)
         self.pages = {}
         self.cam = None
         self.check = None
@@ -290,10 +401,23 @@ class SessionWindow(QMainWindow):
         self.timer.start(POLL_MS)
         self.preview_timer = QTimer(self)
         self.preview_timer.timeout.connect(self._preview)
+        self.show_page('home')
         self._refresh_home()
 
     def show_page(self, name):
         self.stack.setCurrentWidget(self.pages[name])
+        # the header: hidden on the first page and during the rest (a bare screen), steps of a session
+        self.header.setVisible(name not in ('home', 'rest'))
+        self.user_chip.setText(self.participant.id if self.participant else '')
+        now = PAGE_STEP.get(name, -1)
+        if name == 'kss' and getattr(self, 'kss_when', 'start') == 'end':
+            now = 4
+        for k, step in enumerate(self.step_labels):
+            # a free flight has only the camera check, the flight and the report
+            step.setVisible(not self.free or k in (0, 3, 5))
+            step.setObjectName('stepNow' if k == now else ('stepDone' if k < now else 'step'))
+            step.style().unpolish(step)
+            step.style().polish(step)
 
     # ------------------------------------------------------------ home
     def _build_home(self):
@@ -333,17 +457,16 @@ class SessionWindow(QMainWindow):
         lay.addWidget(c)
 
         row = QHBoxLayout()
-        self.free_btn = button('Вільний політ\nбез завдань і відволікань, щоб навчитися керувати')
-        self.free_btn.setObjectName('choice')
-        self.free_btn.clicked.connect(self._start_free)
+        row.setSpacing(18)
+        self.free_btn = ChoiceCard('Вільний політ', 'Без завдань і відволікань, щоб навчитися керувати. '
+                                   'Можна літати скільки завгодно разів.', self._start_free)
         row.addWidget(self.free_btn, 1)
-        self.start = button('Записана сесія', primary=True)
-        self.start.setObjectName('primary')
-        self.start.setStyleSheet('text-align: left; padding: 16px 20px; font-size: 16px;')
-        self.start.clicked.connect(self._start_session)
+        self.start = ChoiceCard('Записана сесія', '', self._start_session, main=True)
         row.addWidget(self.start, 1)
         lay.addLayout(row)
 
+        self.plan_title = label('ПЛАН ПОЛЬОТІВ', 'section')
+        lay.addWidget(self.plan_title)
         self.table = QTableWidget(0, 8)
         self.table.setHorizontalHeaderLabels(['Політ', 'Сесія', 'Етап', 'Траса', 'Рівень',
                                               'Ворота', 'Час, с', 'Стрес'])
@@ -351,7 +474,14 @@ class SessionWindow(QMainWindow):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(False)
         lay.addWidget(self.table, 1)
+        self.no_plan = label('План польотів з\'явиться тут після першого запуску записаної сесії: порядок польотів '
+                             'розігрується один раз для кожного користувача.', 'dim', wrap=True)
+        lay.addWidget(self.no_plan)
+        self.home_gap = QWidget()
+        lay.addWidget(self.home_gap, 1)
         row = QHBoxLayout()
         self.plan_info = label('', 'dim')
         row.addWidget(self.plan_info)
@@ -385,10 +515,14 @@ class SessionWindow(QMainWindow):
         typed = self.who.currentText().strip()
         self.who_note.setText(f'Папка записів: {name}' if name and name != typed else
                               ('' if name else 'Введіть ім\'я: воно стане назвою папки із записами.'))
+        self.who_note.setVisible(bool(self.who_note.text()))
         self.consent.setVisible(bool(name) and not known)
         self.new_box.setVisible(bool(name) and not has_plan)
         self.table.setRowCount(0)
         self.plan_info.setText('')
+        for widget, shown in ((self.table, has_plan), (self.plan_title, has_plan), (self.no_plan, not has_plan),
+                              (self.home_gap, not has_plan)):
+            widget.setVisible(shown)
         if has_plan:
             flights = p.flights
             self.table.setRowCount(len(flights))
@@ -422,11 +556,12 @@ class SessionWindow(QMainWindow):
         self.free_btn.setEnabled(ready)
         nxt = p.next_flight() if p and p.plan else None
         if p and p.plan and nxt is None:
-            self.start.setText('Записана сесія\nусі сесії плану виконано')
+            self.start.set_text('Усі сесії плану виконано.')
             self.start.setEnabled(False)
         else:
-            which = f'сесія {nxt.session} із {p.plan["sessions"]}' if nxt else 'вправи, тренування і вимірювані польоти'
-            self.start.setText(f'Записана сесія\n{which}')
+            which = (f'Сесія {nxt.session} із {p.plan["sessions"]}: продовжити з польоту {nxt.flight}.' if nxt
+                     else 'Вправи, тренувальні й вимірювані польоти з оцінками та опитуванням.')
+            self.start.set_text(which)
             self.start.setEnabled(ready)
         has_video = bool(p) and p.dir.exists() and any(p.dir.glob('session_*.mkv'))
         self.report_btn.setEnabled(has_video and self.post is None)
@@ -1057,11 +1192,11 @@ class SessionWindow(QMainWindow):
                                'емоції) триває приблизно третину тривалості запису; після неї відкриється сторінка '
                                'звіту в браузері.')
         self.done_status.setText('')
+        self.show_page('done')
         self.free = False
         self.session = None
         self._update_buttons()
         self.done_process.setEnabled(self.post is None)
-        self.show_page('done')
 
     def _process(self, extract):
         """Signals from the videos of the user (only those not yet processed), then the report page."""

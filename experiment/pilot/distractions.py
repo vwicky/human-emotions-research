@@ -44,6 +44,8 @@ DRILL_GATES = {1: 3}    # a drill that uses only the first gates of the course
 # drawn like a measured flight of its level. No hints, feedback only after an error.
 PRACTICE = {1: ['D8', 'D2', 'D9'], 2: ['D6', 'D4', 'D1', 'D9'], 3: ['D5', 'D2', 'D6', 'D8', 'D4', 'D9', 'D9']}
 
+FALSE_AFTER_EVENT = 3.0              # s after an event is settled: a press then is a second press or a late answer
+FALSE_CONTEXTS = ('alarm', 'wrong_button', 'after_event', 'upset')
 ALT_BANDS = [(-math.inf, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2, 3 (on the ground PX4 may report -0.0 m)
 
 # Coaching texts: what happened and what answers it; {ack}, {spot}, {bands} name the buttons of the
@@ -402,7 +404,7 @@ class Hold(_HoldTask):
 
     def __init__(self, **kw):
         super().__init__(kind='D4', prompt=f'{CALLSIGN}, Control. Hold position.',
-                         required='speed < 0.5 m/s, held 5 s', deadline=4.0, give_up=20.0, penalty_at=9.0, **kw)
+                         required='speed < 0.5 m/s, held 5 s', deadline=6.0, give_up=20.0, penalty_at=9.0, **kw)
         self.clear_text = f'{CALLSIGN}, resume own navigation.'
 
     def consequence(self, ctx):
@@ -574,6 +576,7 @@ class Context:
     retask: object = None                # retask(kind, delay): set by the manager
     log: object = None                   # log(event, **data): set by the manager
     coach: object = None                 # training: coach('hint', d) and coach('result', d) show a coaching line
+    upset: object = None                 # upset(): the drone is out of control or lies flipped right now
     ending: bool = False                 # the flight is over: no more consequences
     now: float = 0.0
 
@@ -592,7 +595,8 @@ class DistractionManager:
             self.pending.append(cls(rng=rng, **kw) if cls in (Airspace, Interference) else cls(**kw))
         self.active, self.finished = [], []
         self.t0 = None
-        self.false_responses = []
+        self.false_responses = []           # (time, action, context), see _false_context
+        self._closed_at = -math.inf         # when the latest presented event was settled
         self.count = len(self.pending)
         ctx.retask, ctx.log = self._retask, recorder.event
         recorder.event('distraction_plan', plan=[(round(d.planned, 1), d.kind) for d in self.pending])
@@ -661,12 +665,28 @@ class DistractionManager:
         for d in self.active:                           # oldest first
             if not d.done and action in d.answers_to and d.respond(self.ctx, action):
                 return d
-        self.false_responses.append((now, action))
-        self.recorder.event('false_response', action=action)
+        context = self._false_context(now)
+        self.false_responses.append((now, action, context))
+        self.recorder.event('false_response', action=action, context=context)
         return None
+
+    def _false_context(self, now):
+        """What a press that answers nothing was: 'upset' (the drone out of control or flipped: the pilot
+        tries every button), 'wrong_button' (an event is open, but another button answers it),
+        'after_event' (within 3 s after an event was settled: a second press or a late answer) or
+        'alarm' (nothing to answer: a false alarm in the strict sense)."""
+        if self.ctx.upset and self.ctx.upset():
+            return 'upset'
+        if any(not d.done for d in self.active):
+            return 'wrong_button'
+        if now - self._closed_at <= FALSE_AFTER_EVENT:
+            return 'after_event'
+        return 'alarm'
 
     def _close(self, d):
         self.finished.append(d)
+        if d.outcome != 'not_presented':
+            self._closed_at = self.ctx.now
         self.recorder.event('distraction', **d.record())
         if self.ctx.coach and not self.ctx.ending and (
                 self.coaching == 'all' or (self.coaching == 'errors' and d.outcome in ('wrong', 'late', 'missed'))):
@@ -696,6 +716,7 @@ class DistractionManager:
             **{f'distractions_{k}': v for k, v in count.items()},
             'distraction_response_mean_s': float(sum(times) / len(times)) if times else None,
             'false_responses': len(self.false_responses),
+            **{f'false_{k}': sum(c == k for _, _, c in self.false_responses) for k in FALSE_CONTEXTS},
             'consequences': sum(d.penalized for d in self.finished),
             'skipped_gates_instructed': [d.gate for d in presented if d.kind == 'D5' and d.outcome == 'success'],
         }

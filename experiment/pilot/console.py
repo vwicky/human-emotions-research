@@ -128,7 +128,7 @@ class Sticks:
 
 class Console:
     def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
-                 session=False, drill=None, briefing=None, free=False):
+                 session=False, drill=None, briefing=None, free=False, restartable=True):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -154,6 +154,7 @@ class Console:
         self.drill = drill                      # number of the training drill, or None
         self.briefing = briefing                # key of the briefing shown before take-off, or None
         self.free = free                        # a free flight: no task shown
+        self.restartable = restartable          # False in a measured flight: a crash ends it, no second try
         self._triggers = {}                     # trigger axis -> pressed (logged like buttons)
         self.sound = FlightSound(world)         # motor hum and impact sounds (the radio opened the mixer)
         self._impacts_heard = 0
@@ -275,6 +276,10 @@ class Console:
         if not self.session:
             self.toast = ('RESTART WORKS IN A SESSION', time.time())
             return
+        if not self.restartable:
+            self.toast = ('NO RESTART IN A MEASURED FLIGHT', time.time())
+            self.flight.recorder.event('restart_refused')
+            return
         now = time.time()
         if now - self._restart_at > 2:
             self._restart_at = now
@@ -393,6 +398,12 @@ class Console:
         s, f = self.mav.state, self.flight
         if f.sim_error:
             return 'SIMULATOR ERROR', BAD
+        if f.crash_ended:
+            return 'CRASH - THE FLIGHT HAS ENDED', BAD
+        if f.flipped and not f.finished:
+            how = (f'{BUTTONS[self.device]["restart"].upper()} TO RESTART' if self.session and self.restartable
+                   else 'ESC TWICE TO END THE FLIGHT')
+            return f'DRONE FLIPPED - {how}', BAD
         if self.descent_until is not None:
             return 'BATTERY CRITICAL - FORCED DESCENT', BAD
         if now < self.hold_until:
@@ -645,7 +656,9 @@ class Console:
                     if s.mode != 'POSCTL':
                         self.mav.position_mode()    # after a landing in Land mode, back to manual flight
                 if self.flight.end_requested and s.armed and now - self._disarm_sent > 1:
-                    self.mav.disarm()               # the flight ends after landing (PX4's auto-disarm is off)
+                    # the flight ends after landing (PX4's auto-disarm is off); a flipped drone is not
+                    # 'landed' for PX4, so the end after a crash is forced
+                    self.mav.disarm(force=self.flight.crash_ended)
                     self._disarm_sent = now
                 speed = math.hypot(s.velocity[0], s.velocity[1])
                 self.distractions.update(now, {
@@ -655,7 +668,8 @@ class Console:
                 if self.flight.sim_error:
                     self.toast = ('SIMULATOR ERROR - THE FLIGHT IS STOPPED', now)
                     self.done = True
-                if self.flight.finished:
+                # after a crash the flight is closed even if PX4 refuses to disarm the flipped drone
+                if self.flight.finished or (self.flight.crash_ended and now - self.flight.crash_ended_at > 4):
                     summary, t_summary = finish(), now
             elif self.session and now - t_summary > 2.5:
                 self.done = True

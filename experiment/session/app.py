@@ -342,8 +342,12 @@ CONTROLS = ('<b>Геймпад.</b> Лівий стік: висота і пов�
             '<b>Клавіатура.</b> T зліт · L посадка · стрілки: рух · W, S: висота · A, D: поворот · '
             'пробіл: підтвердити · F: позначити ціль · 1, 2, 3: діапазон висоти · V: вигляд · Enter: на весь '
             'екран<br><br>'
-            'Вікно пілота закривається саме після посадки. Після аварії X двічі (на клавіатурі R двічі) починає '
-            'політ знову зі старту. Esc двічі завершує політ достроково.')
+            'Вікно пілота закривається саме після посадки. Esc двічі завершує політ достроково.')
+RESTART_RULE = {
+    True: '<br><br><b>Після аварії.</b> X двічі (на клавіатурі R двічі) починає політ знову зі старту.',
+    False: '<br><br><b>Після аварії.</b> Вимірюваний політ не перезапускається: якщо дрон перекинувся, політ '
+           'закінчується, і ви оцінюєте його як звичайно. Аварія теж є результатом.',
+}
 PHASE_NAMES = {'drill': 'вправа', 'practice': 'тренувальний', 'measured': 'вимірюваний', 'free': 'вільний'}
 
 
@@ -817,13 +821,14 @@ class SessionWindow(QMainWindow):
         if self.free:
             self.flight_title.setText('Вільний політ')
             self.flight_sub.setText(f'Траса {f.course.upper()}, без вітру')
-            self.task_text.setText(FREE_TASK + CONTROLS)
+            self.task_text.setText(FREE_TASK + CONTROLS + RESTART_RULE[True])
         else:
             self.flight_title.setText(f'Політ {f.flight} із {len(p.flights)}')
             phase = {'drill': f'навчання · {f.title}', 'practice': f'навчання · {f.title} із 4',
                      'measured': f'вимірюваний політ · {f.title}'}[f.phase]
             self.flight_sub.setText(f'Сесія {f.session} · {phase} · траса {f.course.upper()}')
-            self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS)
+            self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS
+                                   + RESTART_RULE[f.phase != 'measured'])
         if self.sim_flight != f.flight:
             self._start_sim(f)
         self.show_page('flight')
@@ -924,7 +929,8 @@ class SessionWindow(QMainWindow):
             p.log(self.session, 'session_end')
             self._show_done()
             return
-        if summary.get('ended_by') != 'landed' or summary.get('flight_time_s') is None:
+        # a measured flight that ended in a crash counts as flown: it is rated like any other
+        if summary.get('ended_by') not in ('landed', 'crashed') or summary.get('flight_time_s') is None:
             box = QMessageBox(self)
             box.setWindowTitle('Політ завершився достроково')
             box.setText('Політ завершився до посадки.\n\nПовторіть його, якщо причина технічна '

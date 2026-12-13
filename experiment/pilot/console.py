@@ -7,8 +7,9 @@ Keyboard: T take off, L land, P Position mode, Esc end the flight, R restart (se
           Arrows forward/back/left/right, W/S climb/descend, A/D yaw.
           Space acknowledge, F spot a target, 1/2/3 report the altitude band.
 Gamepad (mode 2): left stick climb and yaw, right stick forward and sideways;
-          Options take off, Create land, triangle switch view, square restart (session only),
-          cross acknowledge, circle spot, D-pad down/right/up altitude band 1/2/3.
+          Menu/Options take off, View/Create land, Y/triangle switch view, X/square restart (session
+          only), RB or A/cross acknowledge, LB or B/circle spot, D-pad down/right/up altitude band 1/2/3.
+          A gamepad that connects or drops during the flight is picked up; the keyboard takes over.
 """
 import math
 import random
@@ -34,7 +35,9 @@ GOOD, BAD = (90, 210, 120), (240, 80, 70)
 
 KEY_ACTIONS = {pygame.K_SPACE: 'ack', pygame.K_f: 'spot',
                pygame.K_1: 'band1', pygame.K_2: 'band2', pygame.K_3: 'band3'}
+# The thumbs stay on the sticks in flight, so the shoulder buttons (index fingers) answer as well.
 PAD_ACTIONS = {pygame.CONTROLLER_BUTTON_A: 'ack', pygame.CONTROLLER_BUTTON_B: 'spot',
+               pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: 'ack', pygame.CONTROLLER_BUTTON_LEFTSHOULDER: 'spot',
                pygame.CONTROLLER_BUTTON_DPAD_DOWN: 'band1', pygame.CONTROLLER_BUTTON_DPAD_RIGHT: 'band2',
                pygame.CONTROLLER_BUTTON_DPAD_UP: 'band3'}
 ACTION_TEXT = {'ack': 'ACKNOWLEDGED', 'spot': 'TARGET MARKED',
@@ -67,8 +70,26 @@ class Sticks:
 
     def __init__(self):
         controller.init()
-        self.pad = controller.Controller(0) if controller.get_count() > 0 else None
+        self.pad = None
+        if controller.get_count() > 0:
+            self.connect(0)
         self.value = [0.0, 0.0, 0.0, 0.0]
+
+    def connect(self, index):
+        """Use the gamepad at this device index (a Bluetooth pad may connect after the window opens)."""
+        self.pad = controller.Controller(index)
+        self.pad_id = self.pad.as_joystick().get_instance_id()
+
+    def lost(self, instance_id):
+        """True if the gamepad in use is gone; the keyboard then takes over."""
+        if self.pad is not None and instance_id == self.pad_id:
+            self.pad = None
+            return True
+        return False
+
+    @property
+    def device(self):
+        return self.pad.name if self.pad is not None else 'keyboard'
 
     @staticmethod
     def _axis(pad, axis, invert=False):
@@ -108,6 +129,7 @@ class Console:
         self.mav, self.director, self.flight = mav, director, flight
         self.radio, self.link, self.distractions = radio, link, distractions
         self.sticks = Sticks()
+        self.flight.recorder.event('input', device=self.sticks.device)
         self.button = pygame.Rect(0, 0, 0, 0)
         self.done = False
         self.warning = None                     # (text, since)
@@ -157,7 +179,7 @@ class Console:
         now = time.time()
         if now - self._restart_at > 2:
             self._restart_at = now
-            self.toast = ('PRESS R / SQUARE AGAIN TO RESTART THE FLIGHT', now)
+            self.toast = ('PRESS R / X AGAIN TO RESTART THE FLIGHT', now)
             return
         self.restart = True
         self.flight.recorder.event('restart_requested')
@@ -312,7 +334,8 @@ class Console:
                               link_colour),
                              (f'BAT  {s.battery:3d}%' if s.battery >= 0 else 'BAT   --', self.font,
                               BAD if 0 <= s.battery <= 15 else FG),
-                             (('VIEW FPV' if self.view == 'fpv' else 'VIEW 3RD') + '  [V]', self.small, DIM)],
+                             (('VIEW FPV' if self.view == 'fpv' else 'VIEW 3RD') + '  [V]', self.small, DIM),
+                             ('INPUT ' + ('PAD' if self.sticks.pad is not None else 'KEYS'), self.small, DIM)],
                             (w - 16, 14), anchor='topright')
         self.button = right
 
@@ -334,7 +357,9 @@ class Console:
             self._lines([('KEYS', self.small, DIM),
                          ('T take off    L land    W/S climb    A/D turn    arrows fly', self.small, FG),
                          ('Space acknowledge    F mark target    1 2 3 altitude band', self.small, FG),
-                         ('V view    R R restart    Esc Esc end flight    H hide', self.small, FG)],
+                         ('V view    R R restart    Esc Esc end flight    H hide', self.small, FG),
+                         ('PAD  left stick climb/turn   right stick fly   Menu take off   View land', self.small, FG),
+                         ('     RB/A acknowledge   LB/B mark target   D-pad 1 2 3 band   Y view   X X restart', self.small, FG)],
                         (16, h - 16), anchor='bottomleft', alpha=190)
         else:
             self._lines([('H  keys', self.small, DIM)], (16, h - 16), anchor='bottomleft', alpha=110, pad=8)
@@ -420,6 +445,13 @@ class Console:
                         self.action(KEY_ACTIONS[e.key])
                 elif e.type == pygame.MOUSEBUTTONDOWN and self.button.collidepoint(e.pos):
                     self.toggle_view()
+                elif e.type == pygame.CONTROLLERDEVICEADDED and self.sticks.pad is None:
+                    self.sticks.connect(e.device_index)
+                    self.flight.recorder.event('input', device=self.sticks.device)
+                    self.toast = ('GAMEPAD CONNECTED', time.time())
+                elif e.type == pygame.CONTROLLERDEVICEREMOVED and self.sticks.lost(e.instance_id):
+                    self.flight.recorder.event('input', device=self.sticks.device)
+                    self.toast = ('GAMEPAD LOST - KEYBOARD CONTROL', time.time())
                 elif e.type == pygame.CONTROLLERBUTTONDOWN:
                     if e.button == pygame.CONTROLLER_BUTTON_Y:
                         self.toggle_view()

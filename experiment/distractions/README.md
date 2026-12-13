@@ -75,11 +75,13 @@ Times use the host clock, the same as all other signals. The flight summary adds
 
 Responses:
 
-| Action | Keyboard | DualSense |
+| Action | Keyboard | Gamepad (Xbox layout) |
 |---|---|---|
-| acknowledge (D1, D8, D9) | Space | ✕ |
-| spot a target (D6) | F | ○ |
+| acknowledge (D1, D8, D9) | Space | RB or A |
+| spot a target (D6) | F | LB or B |
 | altitude band 1 (below 3 m), 2 (3 to 5 m), 3 (above 5 m) (D2) | 1, 2, 3 | D-pad down, right, up |
+
+The shoulder buttons were added after the first gamepad flight (13 Dec 2026): with both thumbs on the sticks the pilot pressed no face button during the flight and all five distractions were missed. Button presses before the drone is handed to the pilot are logged as `button_test`, not as false responses.
 
 Code: [pilot/distractions.py](../pilot/distractions.py) (schedule, types, scoring) and [pilot/radio.py](../pilot/radio.py) (radio panel, voice, link indicator).
 

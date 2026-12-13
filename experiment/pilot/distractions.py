@@ -41,7 +41,7 @@ DRILL_GATES = {1: 3}    # a drill that uses only the first gates of the course
 # drawn like a measured flight of its level. No hints, feedback only after an error.
 PRACTICE = {1: ['D8', 'D2', 'D9'], 2: ['D6', 'D4', 'D1', 'D9'], 3: ['D5', 'D2', 'D6', 'D8', 'D4', 'D9', 'D9']}
 
-ALT_BANDS = [(0.0, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2, 3
+ALT_BANDS = [(-math.inf, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2, 3 (on the ground PX4 may report -0.0 m)
 
 # Coaching texts: what happened and what answers it; {ack}, {spot}, {bands} name the buttons of the
 # device in use (gamepad or keyboard).
@@ -279,7 +279,6 @@ class _HoldTask(Distraction):
         ctx.radio.call(self.prompt)
 
     def update(self, ctx):
-        self._check_penalty(ctx)
         if self.condition(ctx):
             if self._since is None:
                 self._since = ctx.now
@@ -291,6 +290,7 @@ class _HoldTask(Distraction):
                 return
         else:
             self._since = None
+            self._check_penalty(ctx)        # no consequence while the pilot is already doing what was asked
         if ctx.now - self.onset > self.give_up:
             self.finish(ctx, 'missed')
             ctx.radio.call(self.clear_text)

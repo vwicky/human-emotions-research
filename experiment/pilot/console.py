@@ -22,7 +22,7 @@ from pygame._sdl2 import controller
 from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node
 
-from pilot.distractions import BUTTONS, DRILL_TITLES, HINTS, feedback
+from pilot.distractions import ALT_BANDS, BRIEFINGS, BUTTONS, DRILL_TITLES, HINTS, feedback
 from sim.director import CHASE_TOPIC
 
 SEND_HZ = 50
@@ -116,7 +116,7 @@ class Sticks:
 
 class Console:
     def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
-                 session=False, drill=None):
+                 session=False, drill=None, briefing=None):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -139,6 +139,7 @@ class Console:
         self.help = False                       # key help panel (H)
         self.session = session                  # session mode: no scores, the window closes after landing
         self.drill = drill                      # number of the training drill, or None
+        self.briefing = briefing                # key of the briefing shown before take-off, or None
         self.coaching = None                    # training: (title, text, colour, until) shown below the alert
         self._drill_intro = False
         self._escape_at = 0.0
@@ -172,6 +173,8 @@ class Console:
         names = BUTTONS[self.device]
         if what == 'hint':
             title, text = (t.format(variant=d.variant.upper(), **names) for t in HINTS[d.kind])
+            if d.kind == 'D2':                  # the answer for the height the drone has right now
+                text = self._band_hint
             self.coaching = (title, text, ACCENT, math.inf)       # stays until the event is settled
         else:
             line = feedback(d, self.device)
@@ -180,6 +183,35 @@ class Console:
                 self.coaching = (text, '', GOOD if good else BAD, time.time() + (3.0 if good else 6.0))
             elif self.coaching and self.coaching[3] == math.inf:
                 self.coaching = None
+
+    def _band_hint(self):
+        z = self.mav.state.position[2]
+        band = next(k for k, (lo, hi) in enumerate(ALT_BANDS) if lo <= z < hi)
+        names = BUTTONS[self.device]
+        return f'ALT is {max(z, 0):.1f} m now: press {names["band"][band]}\n{names["bands"]}'
+
+    def _draw_briefing(self):
+        """Before the take-off of a training flight: what will happen and what answers it."""
+        w, h = self.screen.get_size()
+        names = BUTTONS[self.device]
+        title, points = BRIEFINGS[self.briefing]
+        width = min(w - 120, 980)
+        rows = [(title, self.big, ACCENT, 14)]
+        for point in points:
+            lines = self._wrap(point.format(**names), self.font, width - 28)
+            rows += [(('-  ' if k == 0 else '   ') + line, self.font, FG, 12 if k == len(lines) - 1 else 2)
+                     for k, line in enumerate(lines)]
+        start = f'Press {names["takeoff"]} to take off'
+        rows.append((start[0].upper() + start[1:], self.font, GOOD, 0))
+        height = sum(font.get_height() + gap for _, font, _, gap in rows) + 40
+        rect = pygame.Rect(0, 0, width + 56, height)
+        rect.center = (w // 2, h // 2 + 30)
+        self._panel(rect, 235)
+        pygame.draw.rect(self.screen, ACCENT, rect, 2, border_radius=10)
+        y = rect.top + 20
+        for line, font, colour, gap in rows:
+            self.screen.blit(font.render(line, True, colour), (rect.left + 28, y))
+            y += font.get_height() + gap
 
     # -- consequences of unanswered distractions
     def hold(self, seconds, reason):
@@ -387,9 +419,11 @@ class Console:
             self.coaching = None
         if self.coaching:
             title, text, colour, _ = self.coaching
+            text = text() if callable(text) else text
             width = min(int(w * 0.8), 1000)
             rows = [(line, self.big, (255, 255, 255)) for line in self._wrap(title, self.big, width)]
-            rows += [(line, self.font, (255, 255, 255)) for line in self._wrap(text, self.font, width)]
+            rows += [(line, self.font, (255, 255, 255)) for part in text.split('\n')
+                     for line in self._wrap(part, self.font, width)]
             height = sum(font.get_height() + 4 for _, font, _ in rows) + 20
             rect = pygame.Rect(0, 0, max(font.size(line)[0] for line, font, _ in rows) + 48, height)
             rect.midtop = (w // 2, below + 14)
@@ -546,7 +580,7 @@ class Console:
                 self.distractions.update(now, {
                     'x': round(float(s.position[0]), 2), 'y': round(float(s.position[1]), 2),
                     'z': round(float(s.position[2]), 2), 'speed': round(speed, 2),
-                    'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view})
+                    'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view}, self.flight.progress)
                 if self.flight.sim_error:
                     self.toast = ('SIMULATOR ERROR - THE FLIGHT IS STOPPED', now)
                     self.done = True
@@ -558,6 +592,8 @@ class Console:
             self.link.update(dt)
             self._draw_video()
             self._draw_hud()
+            if self.briefing and self.flight.t_armed is None:
+                self._draw_briefing()
             if summary:
                 self._draw_summary(summary)
             pygame.display.flip()

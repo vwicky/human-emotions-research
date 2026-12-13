@@ -2,6 +2,14 @@
 
 Each flight gets a fresh simulator: the world holds the gates of one variant and level, and a
 fresh start also resets the battery, the estimator and the wind state.
+
+The course is also stored in PX4 as a mission plan, so QGroundControl draws the gates, the
+delivery point and the landing on its map. QGroundControl 5.1.5 reads the plan of a vehicle only
+once, when QGroundControl itself has just started and PX4 connects: a plan changed later is not
+drawn again, and neither is the plan of a restarted PX4 (both tested). PX4 keeps its plan over a
+restart. So the plan of the next world is stored in the simulator that is about to be stopped
+(when there is none, the new simulator gets the plan and is started once more), and
+QGroundControl is started anew together with a simulator whose course differs from the one it shows.
 """
 import os
 from pathlib import Path
@@ -11,6 +19,7 @@ import time
 
 SIM_SCRIPT = Path.home() / 'tools' / 'px4-sim.sh'
 QGC_APP = Path.home() / 'tools' / 'qgc' / 'QGroundControl.app'
+PLAN_MARK = Path.home() / 'tools' / 'PX4-Autopilot' / 'build' / 'px4_sitl_default' / 'rootfs' / 'course_plan.txt'
 READY = 'Ready for takeoff'
 NO_GCS = 'No connection to the GCS'
 
@@ -22,10 +31,44 @@ class Simulator:
         self.world = None
         self.started = None
         self._log = None
+        self._plan_due = None           # variant whose plan PX4 still needs (then one more start)
+        self._qgc_shows = None          # variant QGroundControl has read (unknown at first)
+
+    # -- the course as a plan in PX4 (drawn by QGroundControl)
+    @staticmethod
+    def _stored_plan():
+        return PLAN_MARK.read_text().strip() if PLAN_MARK.exists() else None
+
+    def _store_plan(self, variant):
+        """Upload the plan of a course variant to the running PX4. Only while no pilot console runs
+        (the same MAVLink port)."""
+        from flight.bridge import MavLink
+        try:
+            mav = MavLink()
+            try:
+                ok = mav.wait_autopilot(timeout=4) and mav.upload_plan(variant)
+            finally:
+                mav.conn.close()
+        except OSError:
+            ok = False
+        if ok and PLAN_MARK.parent.exists():
+            PLAN_MARK.write_text(variant + '\n')
+        return ok
 
     def start(self, world):
+        variant = world.split('_')[1]
+        if self._stored_plan() != variant and self.status() == 'ready':
+            self._store_plan(variant)               # into the simulator that is stopped now
+        self._plan_due = variant if self._stored_plan() != variant else None
+        self._launch(world)
+
+    def _launch(self, world):
         self.stop()
         stop_leftovers()
+        variant = world.split('_')[1]
+        if self._plan_due is None and self._qgc_shows != variant:
+            close_qgc()                             # it reads the plan again when it starts
+            self._qgc_shows = variant
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(self.log_path, 'w')
         env = dict(os.environ, HEADLESS='1')
@@ -34,6 +77,7 @@ class Simulator:
                                      stdout=self._log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      env=env, start_new_session=True)
         self.world, self.started = world, time.time()
+        open_qgc()
 
     def status(self):
         """'off', 'starting', 'no_gcs' (PX4 waits for QGroundControl), 'ready' or 'failed'."""
@@ -43,6 +87,11 @@ class Simulator:
             return 'failed'
         text = self.log_path.read_text(errors='replace') if self.log_path.exists() else ''
         if READY in text:
+            if self._plan_due:                      # no earlier simulator could take the plan
+                variant, self._plan_due = self._plan_due, None
+                if self._store_plan(variant):
+                    self._launch(self.world)        # QGroundControl reads it on the new connection
+                    return 'starting'
             return 'ready'
         if NO_GCS in text and time.time() - self.started > 25:
             return 'no_gcs'
@@ -93,9 +142,22 @@ def stop_leftovers():
 
 
 def qgc_running():
-    return subprocess.run(['pgrep', '-f', 'QGroundControl'], capture_output=True).returncode == 0
+    return subprocess.run(['pgrep', '-x', 'QGroundControl'], capture_output=True).returncode == 0
 
 
 def open_qgc():
+    """Start QGroundControl if it is not running, without taking the keyboard focus."""
     if not qgc_running():
-        subprocess.Popen(['open', str(QGC_APP)])
+        subprocess.Popen(['open', '-g', str(QGC_APP)])
+
+
+def close_qgc():
+    """Stop QGroundControl. A plain quit asks for confirmation while a vehicle is known, so the
+    process is ended; it keeps no state that would be lost."""
+    subprocess.run(['pkill', '-x', 'QGroundControl'], capture_output=True)
+    end = time.time() + 1.5
+    while qgc_running() and time.time() < end:
+        time.sleep(0.1)
+    subprocess.run(['pkill', '-9', '-x', 'QGroundControl'], capture_output=True)
+    while qgc_running():
+        time.sleep(0.1)

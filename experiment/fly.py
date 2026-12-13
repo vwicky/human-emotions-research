@@ -67,6 +67,7 @@ def main():
     mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
     mav.param_set_int('SDLOG_MODE', SDLOG_ARMED_ONLY)     # stored by PX4, used from its next start
     mav.param_set('COM_DISARM_LAND', 0.0)     # no auto-disarm: the delivery landing must not end the flight
+    plan_shown = mav.upload_plan(args.course)   # the course as a plan on the ground station's map
     director = SimDirector(world, level, seed=seed)
     director.start()
 
@@ -76,6 +77,7 @@ def main():
         'course': args.course, 'level': args.level, 'world': world, 'seed': seed,
         'gate_opening_m': level.gate_opening, 'wind_mean_ms': level.wind_mean, 'gust_peak_ms': level.gust_peak,
         'wind_direction_rad': director.wind.direction, 'drone_model': director.model, 'started': stamp,
+        'plan_on_map': plan_shown,
     }
     recorder = FlightRecorder(folder, meta)
     drill = args.stage if args.phase == 'drill' else None
@@ -89,11 +91,12 @@ def main():
                   forced_descent=lambda sec: console.forced_descent(sec),
                   coach=lambda what, d: console.coach(what, d))
     distractions = DistractionManager(args.level, args.phase, args.stage, np.random.default_rng(seed + 1), ctx,
-                                      recorder)
+                                      recorder, flight.route_length)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else
                       f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
-                      session=args.session, drill=drill)
+                      session=args.session, drill=drill,
+                      briefing=drill or ('practice' if args.phase == 'practice' else None))
 
     result = {}
 

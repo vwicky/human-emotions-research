@@ -649,7 +649,8 @@ class SessionWindow(QMainWindow):
               ended_by=summary.get('ended_by') if summary else None)
         self.raise_()
         self.activateWindow()
-        self.sim.stop()
+        # the simulator of this flight keeps running until the next one starts: it takes the plan of
+        # the next course for the map of QGroundControl (see simulator.py)
         self.sim_flight = None
         if summary is None:
             self._void('the pilot console stopped with an error (see fly.log)')

@@ -139,8 +139,8 @@ class GateEvent:
 class GateTracker:
     """Follows the gates in order: a pass is a crossing of the gate plane inside the opening."""
 
-    def __init__(self, variant, opening):
-        self.gates = course.gates(variant)
+    def __init__(self, variant, opening, limit=None):
+        self.gates = course.gates(variant)[:limit]       # a drill may use only the first gates
         self.half = opening / 2
         self.current = 0
         self.events = []
@@ -244,11 +244,11 @@ class FlightRecorder:
 class Flight:
     """Ties the MAVLink state, the gate tracker and the recorder; computes the error measures."""
 
-    def __init__(self, mav, variant, level_name, recorder):
+    def __init__(self, mav, variant, level_name, recorder, gates_limit=None):
         level = course.LEVELS[level_name]
         self.mav, self.recorder = mav, recorder
         self.variant, self.level = variant, level
-        self.tracker = GateTracker(variant, level.gate_opening)
+        self.tracker = GateTracker(variant, level.gate_opening, gates_limit)
         self.route = route_points(variant)
         self.pad = np.array(course.landing_pad(variant))
         self.t_armed = self.t_disarmed = None

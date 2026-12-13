@@ -1,9 +1,12 @@
 """Course definition shared by the world generator and the flight bridge.
 
-The route: start pad, gates 1 to 4, slalom, gates 5 to 8, delivery in a farm yard (land, wait
-3 s, take off), landing pad. One base layout is turned into four variants of equal length
-(as is, mirrored, turned by 180 degrees, turned and mirrored). Difficulty levels change
-the gate opening and the wind; the distraction schedule lives in the app.
+The route (second layout, 13 Dec 2026): start pad, gates 1 to 3, gate 4 inside a barn that is
+flown through from door to door, slalom, gates 5 to 8, gate 9 in an alley between two sheds, gates
+10 to 12, delivery in a farm yard (land, wait 3 s, take off), landing pad. One base layout is
+turned into four variants of equal length (as is, mirrored, turned by 180 degrees, turned and
+mirrored). All difficulty levels fly the same route: a level changes the gate opening, with it
+the width of the barn doors and of the alley, and the wind; the distraction schedule lives in
+the app.
 
 Coordinates are Gazebo world coordinates (ENU, metres): x east, y north, z up.
 The drone spawns at the origin, on the start pad, facing east.
@@ -13,22 +16,36 @@ import math
 
 # Gate centre (x, y, height) of the base layout, in flight order.
 BASE_GATES = [
-    (12.0, 0.0, 2.5),
-    (24.0, 6.0, 3.5),
-    (34.0, 16.0, 4.5),
-    (36.0, 30.0, 3.0),
-    (36.0, 66.0, 2.5),
-    (24.0, 74.0, 4.0),
-    (10.0, 70.0, 5.0),
-    (2.0, 58.0, 3.0),
+    (14.0, 0.0, 2.5),
+    (28.0, 8.0, 3.5),
+    (40.0, 22.0, 4.5),
+    (40.0, 44.0, 2.5),      # inside the barn
+    (40.0, 88.0, 3.0),
+    (26.0, 98.0, 4.5),
+    (10.0, 96.0, 5.5),
+    (-8.0, 88.0, 3.0),      # lined up with the alley
+    (-10.0, 66.0, 2.5),     # in the alley
+    (-8.0, 46.0, 4.0),
+    (4.0, 32.0, 3.0),
+    (18.0, 38.0, 4.5),
 ]
+# Gates inside buildings stand square to the building, not to the turn of the route.
+FIXED_YAW = {4: math.pi / 2, 9: -math.pi / 2}
 # Slalom poles between gates 4 and 5: the operator passes them on alternating sides.
-BASE_POLES = [(33.0, 38.0), (39.0, 44.0), (33.0, 50.0), (39.0, 56.0)]
-LANDING_PAD = (0.0, 44.0)
-# Delivery stop after gate 8: the centre of the drop pad in a farm yard open towards the route.
-DELIVERY = (-14.0, 52.0)
+BASE_POLES = [(37.0, 60.0), (43.0, 66.0), (37.0, 72.0), (43.0, 78.0)]
+LANDING_PAD = (2.0, 16.0)
+# Delivery stop after gate 12: the centre of the drop pad in a farm yard inside the loop of the route.
+DELIVERY = (22.0, 62.0)
 DELIVERY_RADIUS = 4.0   # m: a landing this close to the drop pad counts as the delivery (yard size)
 DELIVERY_DWELL = 3.0    # s on the ground for the load to be set down
+
+# Buildings on the route (base layout). The barn is flown through along y, from the south door to
+# the north door, with gate 4 in its middle. The alley runs along y between two sheds, with gate 9
+# in its middle and a canopy over it.
+BARN = {'x': 40.0, 'y': 44.0, 'width': 10.0, 'depth': 18.0, 'wall': 5.0, 'door_height': 4.2}
+ALLEY = {'x': -10.0, 'y': 66.0, 'length': 16.0, 'shed_width': 6.0, 'wall': 4.0, 'canopy': 5.6}
+DOOR_MARGIN = 2.0       # m: a barn door is this much wider than the gate opening of the level
+ALLEY_MARGIN = 1.5      # m: the alley is this much wider than the gate opening of the level
 
 VARIANTS = {          # (mirror y, turn by 180 degrees)
     'a': (False, False),
@@ -44,6 +61,14 @@ class Level:
     gate_opening: float   # inner width and height of a gate, m
     wind_mean: float      # steady wind, m/s
     gust_peak: float      # largest gust added to the mean, m/s
+
+    @property
+    def door_width(self):
+        return self.gate_opening + DOOR_MARGIN
+
+    @property
+    def alley_width(self):
+        return self.gate_opening + ALLEY_MARGIN
 
 
 LEVELS = {
@@ -83,6 +108,8 @@ def gates(variant):
         # mean of the two headings, so the gate stands square to the turn
         yaw = math.atan2(math.sin(heading_in) + math.sin(heading_out),
                          math.cos(heading_in) + math.cos(heading_out))
+        if i + 1 in FIXED_YAW:
+            yaw = FIXED_YAW[i + 1] * (-1 if mirror else 1) + (math.pi if turn else 0.0)
         result.append(Gate(i + 1, x, y, z, yaw))
     return result
 

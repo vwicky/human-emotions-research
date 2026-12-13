@@ -115,6 +115,35 @@ def gable_walls(width, depth, wall, tile):
     return m
 
 
+def open_barn(width, depth, wall, door_width, door_height, tile, thick=0.2):
+    """A barn that can be flown through: side walls and two gable ends with a door opening each
+    (ridge and flight direction along y). Every wall has an outer and an inner face, so the walls
+    are visible from inside, and the door openings have jambs of the wall thickness."""
+    m = Mesh()
+    hw, hd, hdw = width / 2, depth / 2, door_width / 2
+    ridge = wall + hw
+    for side in (1, -1):
+        # side walls, outside and inside
+        for x, n in ((side * hw, side), (side * (hw - thick), -side)):
+            m.polygon([(x, -hd, 0), (x, hd, 0), (x, hd, wall), (x, -hd, wall)], tile, (n, 0, 0), origin=(x, -hd, 0))
+        # gable ends with the door, outside and inside
+        for y, n, inset in ((side * hd, side, 0.0), (side * (hd - thick), -side, thick)):
+            w = hw - inset
+            o = (-hw, y, 0)
+            m.polygon([(-w, y, 0), (-hdw, y, 0), (-hdw, y, wall), (-w, y, wall)], tile, (0, n, 0), origin=o)
+            m.polygon([(hdw, y, 0), (w, y, 0), (w, y, wall), (hdw, y, wall)], tile, (0, n, 0), origin=o)
+            m.polygon([(-hdw, y, door_height), (hdw, y, door_height), (hdw, y, wall), (-hdw, y, wall)], tile,
+                      (0, n, 0), origin=o)
+            m.polygon([(-w, y, wall), (w, y, wall), (0, y, ridge - inset)], tile, (0, n, 0), origin=o)
+        # door jambs and lintel underside
+        y0, y1 = sorted((side * hd, side * (hd - thick)))
+        for x, n in ((hdw, -1), (-hdw, 1)):
+            m.polygon([(x, y0, 0), (x, y1, 0), (x, y1, door_height), (x, y0, door_height)], tile, (n, 0, 0))
+        m.polygon([(-hdw, y0, door_height), (hdw, y0, door_height), (hdw, y1, door_height), (-hdw, y1, door_height)],
+                  tile, (0, 0, -1))
+    return m
+
+
 def gable_roof(width, depth, wall, tile, eave=0.45, gable=0.35, thick=0.12):
     """Two roof slabs over gable_walls, with overhangs; texture lines run down the slope."""
     m = Mesh()

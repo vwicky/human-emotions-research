@@ -6,7 +6,7 @@ the simulation down; the console shows the views), and open QGroundControl:
 then
     GZ_IP=127.0.0.1 experiment/.venv/bin/python experiment/fly.py --course a --level medium --participant P01 --flight 5
 
-Flights 1 to 4 are onboarding. Results go to recordings/<participant>/<time>_f<flight>_<course>_<level>/
+Training flights (--phase drill or practice with --stage 1 to 4) coach the pilot. Results go to recordings/<participant>/<time>_f<flight>_<course>_<level>/
 (not in git). In a session the session window (session/app.py) starts this script with --session
 and its own --folder.
 """
@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE))
 
 from flight.bridge import Flight, FlightRecorder, MavLink  # noqa: E402
 from pilot.console import Console  # noqa: E402
-from pilot.distractions import Context, DistractionManager  # noqa: E402
+from pilot.distractions import DRILL_GATES, Context, DistractionManager  # noqa: E402
 from pilot.radio import LinkIndicator, Radio  # noqa: E402
 from sim import course  # noqa: E402
 from sim.director import SimDirector  # noqa: E402
@@ -40,11 +40,14 @@ def main():
     ap.add_argument('--course', choices=sorted(course.VARIANTS), default='a')
     ap.add_argument('--level', choices=list(course.LEVELS), default='medium')
     ap.add_argument('--participant', default='P00')
-    ap.add_argument('--flight', type=int, default=0, help='flight number; 1 to 4 are onboarding')
+    ap.add_argument('--flight', type=int, default=0, help='flight number in the plan (0: outside a plan)')
     ap.add_argument('--seed', type=int, default=None, help='seed of wind and distractions (default: random, logged)')
     ap.add_argument('--out', default=str(HERE.parent / 'recordings'))
     ap.add_argument('--folder', default=None, help='exact result folder (set by the session window)')
-    ap.add_argument('--phase', default=None, help='practice or measured (from the session plan)')
+    ap.add_argument('--phase', choices=['drill', 'practice', 'measured', 'free'], default='measured',
+                    help='drill: one group of events with hints; practice: a full flight with feedback after '
+                         'errors; measured: no coaching')
+    ap.add_argument('--stage', type=int, default=None, help='number of the drill or practice flight, 1 to 4')
     ap.add_argument('--triplet', type=int, default=None, help='triplet number of a measured flight')
     ap.add_argument('--session', action='store_true', help='session mode: no scores shown, closes after landing')
     args = ap.parse_args()
@@ -68,26 +71,29 @@ def main():
     director.start()
 
     meta = {
-        'participant': args.participant, 'flight': args.flight, 'onboarding': 1 <= args.flight <= 4,
-        'phase': args.phase or ('practice' if 1 <= args.flight <= 4 else 'measured'), 'triplet': args.triplet,
+        'participant': args.participant, 'flight': args.flight, 'onboarding': args.phase != 'measured',
+        'phase': args.phase, 'stage': args.stage, 'triplet': args.triplet,
         'course': args.course, 'level': args.level, 'world': world, 'seed': seed,
         'gate_opening_m': level.gate_opening, 'wind_mean_ms': level.wind_mean, 'gust_peak_ms': level.gust_peak,
         'wind_direction_rad': director.wind.direction, 'drone_model': director.model, 'started': stamp,
     }
     recorder = FlightRecorder(folder, meta)
-    flight = Flight(mav, args.course, args.level, recorder)
+    drill = args.stage if args.phase == 'drill' else None
+    flight = Flight(mav, args.course, args.level, recorder, gates_limit=DRILL_GATES.get(drill))
     radio = Radio(recorder)
     link = LinkIndicator(radio.beep)
     console = None
     ctx = Context(mav=mav, tracker=flight.tracker, director=director, radio=radio, link=link,
                   warn=lambda text: console.warn(text), interference=lambda d: console.interference(d),
                   hold=lambda sec, why: console.hold(sec, why), video_lost=lambda sec: console.video_lost(sec),
-                  forced_descent=lambda sec: console.forced_descent(sec))
-    distractions = DistractionManager(args.level, args.flight, np.random.default_rng(seed + 1), ctx, recorder)
+                  forced_descent=lambda sec: console.forced_descent(sec),
+                  coach=lambda what, d: console.coach(what, d))
+    distractions = DistractionManager(args.level, args.phase, args.stage, np.random.default_rng(seed + 1), ctx,
+                                      recorder)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else
                       f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
-                      session=args.session)
+                      session=args.session, drill=drill)
 
     result = {}
 

@@ -1,12 +1,15 @@
 """Flight protocol: per-person plan, rating scales and the per-person results table.
 
-Design (decided 10 Dec 2026, see experiment/protocol/README.md):
-- practice flights 1 to 4 (easy, easy, medium, hard), logged but not analysed;
+Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
+- training, logged but not analysed: four short drills on the easy course (flying, alarms, radio,
+  targets) with hints on the screen, then four practice flights (easy, medium, hard, hard) like
+  the measured ones, with feedback after errors;
 - measured flights in triplets: easy, medium and hard once each, in random order inside the
   triplet (randomised block design); the course variant rotates so that over four triplets every
   level is flown on every variant exactly once;
 - main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session;
-- after each flight a stress rating and the raw NASA-TLX; KSS at the start and end of a session;
+- after each practice and measured flight a stress rating and the raw NASA-TLX (none after a
+  drill); KSS at the start and end of a session;
 - a 2-minute rest recording at the start of each session.
 """
 from dataclasses import asdict, dataclass
@@ -18,15 +21,16 @@ import random
 
 LEVELS = ('easy', 'medium', 'hard')
 VARIANTS = ('a', 'b', 'c', 'd')
-PRACTICE_LEVELS = ('easy', 'easy', 'medium', 'hard')
+DRILLS = ('Flying', 'Alarms', 'Radio', 'Targets')       # one drill each, on the easy course
+PRACTICE_LEVELS = ('easy', 'medium', 'hard', 'hard')
 REST_S = 120
 
 # sessions as lists of blocks: 'practice' or a triplet number
 PROFILES = {
-    'main': {'label': 'Main operator: 4 practice flights, 4 triplets in 2 sessions',
-             'sessions': [['practice', 1, 2], [3, 4]]},
-    'guest': {'label': 'Guest pilot: 4 practice flights, 2 triplets in 1 session',
-              'sessions': [['practice', 1, 2]]},
+    'main': {'label': 'Main operator: 4 drills, 4 practice flights, 4 triplets in 2 sessions',
+             'sessions': [['training', 1, 2], [3, 4]]},
+    'guest': {'label': 'Guest pilot: 4 drills, 4 practice flights, 2 triplets in 1 session',
+              'sessions': [['training', 1, 2]]},
 }
 
 
@@ -34,11 +38,22 @@ PROFILES = {
 class PlannedFlight:
     flight: int
     session: int
-    phase: str              # practice or measured
+    phase: str              # drill, practice or measured
     triplet: int | None
     level: str
     course: str
     seed: int
+    stage: int | None = None    # number of the drill or practice flight, 1 to 4
+
+    @property
+    def rated(self):
+        return self.phase != 'drill'
+
+    @property
+    def title(self):
+        if self.phase == 'drill':
+            return f'drill {self.stage}: {DRILLS[self.stage - 1].lower()}'
+        return f'practice {self.stage}' if self.phase == 'practice' else f'triplet {self.triplet}'
 
 
 def make_plan(participant, profile, seed=None):
@@ -53,11 +68,15 @@ def make_plan(participant, profile, seed=None):
     flights, number = [], 0
     for s, blocks in enumerate(PROFILES[profile]['sessions'], start=1):
         for block in blocks:
-            if block == 'practice':
+            if block == 'training':
+                for i in range(len(DRILLS)):
+                    number += 1
+                    flights.append(PlannedFlight(number, s, 'drill', None, 'easy', variants[0],
+                                                 rng.randrange(100_000), i + 1))
                 for i, level in enumerate(PRACTICE_LEVELS):
                     number += 1
                     flights.append(PlannedFlight(number, s, 'practice', None, level,
-                                                 variants[i % 4], rng.randrange(100_000)))
+                                                 variants[i % 4], rng.randrange(100_000), i + 1))
                 continue
             t = cycles[block - 1]
             pairs = [(level, variants[(t + i) % 4]) for i, level in enumerate(LEVELS)]
@@ -133,13 +152,15 @@ class Participant:
 
     def attempts(self, number):
         """Result folders of one flight number, oldest first (a void attempt ends in _void, a restarted
-        one in _restarted)."""
+        one in _restarted, a drill flown again in _repeated)."""
         return sorted(self.dir.glob(f'*_f{number:02d}_*'))
 
     def result(self, number):
-        """The valid attempt of a flight: the last one that is not void and has a rating."""
+        """The valid attempt of a flight: the last one that is not void and has a rating (a drill
+        has no rating; it is closed with done.json when the pilot goes on)."""
         for folder in reversed(self.attempts(number)):
-            if not folder.name.endswith(('_void', '_restarted')) and (folder / 'ratings.json').exists():
+            if not folder.name.endswith(('_void', '_restarted', '_repeated')) and (
+                    (folder / 'ratings.json').exists() or (folder / 'done.json').exists()):
                 return folder
         return None
 
@@ -177,11 +198,12 @@ class Participant:
         return kss
 
     def write_table(self):
-        """flights.csv: one row per planned flight that has a valid attempt; plan, errors, ratings."""
+        """flights.csv: one row per practice or measured flight that has a valid attempt; plan,
+        errors, ratings. Drills are not in the table."""
         rows = []
         for f in self.flights:
             folder = self.result(f.flight)
-            if folder is None:
+            if folder is None or not f.rated:
                 continue
             summary = json.loads((folder / 'summary.json').read_text()) if (folder / 'summary.json').exists() else {}
             ratings = json.loads((folder / 'ratings.json').read_text())

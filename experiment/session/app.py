@@ -41,37 +41,43 @@ RECORDINGS = EXPERIMENT.parent / 'recordings'
 RESEARCH_PYTHON = EXPERIMENT.parent / 'research' / '.venv' / 'bin' / 'python'    # extraction and report
 POLL_MS = 500
 
+# Light theme (asked for by the author, 13 Dec 2026). ACCENT fills buttons and slider handles;
+# ACCENT_TEXT is its darker step for text on the light background.
 ACCENT = '#ff961e'
+ACCENT_TEXT = '#b45309'
+TEXT, DIM, FAINT = '#1a1d22', '#5f6672', '#9aa1ab'
+PAGE, CARD, LINE = '#f4f5f7', '#ffffff', '#d9dde3'
 STYLE = f"""
-* {{ font-family: 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', sans-serif; font-size: 15px; color: #e8ebf0; }}
-QMainWindow, QWidget#page {{ background: #12151a; }}
+* {{ font-family: 'SF Pro Text', 'Helvetica Neue', 'Segoe UI', sans-serif; font-size: 15px; color: {TEXT}; }}
+QMainWindow, QWidget#page {{ background: {PAGE}; }}
 QLabel#title {{ font-size: 28px; font-weight: 600; }}
-QLabel#subtitle {{ font-size: 17px; color: #9aa1ab; }}
-QLabel#dim {{ color: #8a919b; }}
-QLabel#status {{ font-size: 17px; color: {ACCENT}; }}
+QLabel#subtitle {{ font-size: 17px; color: {DIM}; }}
+QLabel#dim {{ color: {DIM}; }}
+QLabel#status {{ font-size: 17px; color: {ACCENT_TEXT}; }}
 QLabel#big {{ font-size: 44px; font-weight: 600; }}
-QFrame#card {{ background: #1b1f26; border: 1px solid #262b34; border-radius: 12px; }}
-QPushButton {{ background: #252a33; border: 1px solid #323844; border-radius: 8px; padding: 9px 18px; }}
-QPushButton:hover {{ background: #2d333e; }}
-QPushButton:disabled {{ color: #5c636e; background: #1b1f26; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 12px; }}
+QPushButton {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 9px 18px; }}
+QPushButton:hover {{ background: #eceef1; }}
+QPushButton:disabled {{ color: {FAINT}; background: #eceef1; border-color: {LINE}; }}
 QPushButton#primary {{ background: {ACCENT}; color: #14110c; border: none; font-weight: 600; }}
 QPushButton#primary:hover {{ background: #ffa940; }}
-QPushButton#primary:disabled {{ background: #4a3a26; color: #8b7a63; }}
+QPushButton#primary:disabled {{ background: #f3dfc6; color: #a08a70; }}
 QPushButton#kss {{ text-align: left; padding: 11px 16px; }}
-QPushButton#kss:checked {{ background: {ACCENT}; color: #14110c; }}
-QComboBox {{ background: #1b1f26; border: 1px solid #323844; border-radius: 8px; padding: 7px 10px; min-width: 140px; }}
-QComboBox QAbstractItemView {{ background: #1b1f26; selection-background-color: #2d333e; }}
-QPlainTextEdit {{ background: #1b1f26; border: 1px solid #323844; border-radius: 8px; padding: 6px; }}
+QPushButton#kss:checked {{ background: {ACCENT}; color: #14110c; border-color: {ACCENT}; }}
+QComboBox {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 7px 10px; min-width: 140px; }}
+QComboBox QAbstractItemView {{ background: {CARD}; selection-background-color: #e6e9ed; selection-color: {TEXT}; }}
+QPlainTextEdit {{ background: {CARD}; border: 1px solid #c5cad2; border-radius: 8px; padding: 6px; }}
 QPushButton#choice {{ text-align: left; padding: 16px 20px; font-size: 16px; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 18px; height: 18px; }}
-QTableWidget {{ background: #1b1f26; border: 1px solid #262b34; border-radius: 10px; gridline-color: #262b34; }}
-QHeaderView::section {{ background: #1b1f26; color: #8a919b; border: none; border-bottom: 1px solid #262b34; padding: 6px; }}
+QTableWidget {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 10px; gridline-color: #e6e9ed; }}
+QHeaderView::section {{ background: {CARD}; color: {DIM}; border: none; border-bottom: 1px solid {LINE}; padding: 6px; }}
 QTableWidget::item {{ padding: 4px; }}
 QScrollArea {{ border: none; background: transparent; }}
-QSlider::groove:horizontal {{ height: 6px; background: #2a303a; border-radius: 3px; }}
-QSlider::sub-page:horizontal {{ background: #2a303a; border-radius: 3px; }}
+QSlider::groove:horizontal {{ height: 6px; background: #d3d8df; border-radius: 3px; }}
+QSlider::sub-page:horizontal {{ background: #d3d8df; border-radius: 3px; }}
 QSlider::handle:horizontal {{ width: 22px; height: 22px; margin: -8px 0; border-radius: 11px; background: {ACCENT}; }}
 QSlider[touched="false"]::handle:horizontal {{ background: transparent; border: none; }}
+QMessageBox {{ background: {PAGE}; }}
 """
 
 
@@ -164,7 +170,7 @@ class RatingRow(QWidget):
         lay = QGridLayout(self)
         lay.setContentsMargins(0, 6, 0, 6)
         lay.setVerticalSpacing(4)
-        head = label(f'<b>{title}</b>&nbsp;&nbsp;<span style="color:#9aa1ab">{question}</span>', wrap=True)
+        head = label(f'<b>{title}</b>&nbsp;&nbsp;<span style="color:{DIM}">{question}</span>', wrap=True)
         self.value = label('', 'status')
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.value.setMinimumWidth(48)
@@ -199,16 +205,16 @@ class RestView(QWidget):
         super().__init__()
         self.remaining = 0
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet('background: #12151a;')
+        self.setStyleSheet(f'background: {PAGE};')
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        p.setPen(QPen(QColor('#e8ebf0'), 4))
+        p.setPen(QPen(QColor(TEXT), 4))
         p.drawLine(w // 2 - 22, h // 2, w // 2 + 22, h // 2)
         p.drawLine(w // 2, h // 2 - 22, w // 2, h // 2 + 22)
-        p.setPen(QColor('#5c636e'))
+        p.setPen(QColor(DIM))
         p.setFont(QFont('Helvetica Neue', 15))
         m, s = divmod(max(0, int(round(self.remaining))), 60)
         p.drawText(QRectF(0, h - 120, w, 30), Qt.AlignCenter,
@@ -403,7 +409,7 @@ class SessionWindow(QMainWindow):
                     item = QTableWidgetItem(text)
                     item.setTextAlignment(Qt.AlignCenter)
                     if folder:
-                        item.setForeground(QColor('#8a919b'))
+                        item.setForeground(QColor(FAINT))
                     self.table.setItem(r, c, item)
             done = sum(p.done(f.flight) for f in flights)
             self.plan_info.setText(f'Виконано {done} із {len(flights)} польотів · план від {p.plan["created"][:10]}. '
@@ -543,7 +549,7 @@ class SessionWindow(QMainWindow):
         self.preview.setPixmap(QPixmap.fromImage(image))
         lines = [f'{self.cam.rate:.0f} кадрів/с']
         if c is None:
-            lines.append('<span style="color:#ff6b5e">Обличчя не знайдено</span>')
+            lines.append('<span style="color:#c62828">Обличчя не знайдено</span>')
         else:
             size = 'добре' if 120 <= c['width'] <= 330 else ('замале, сядьте ближче' if c['width'] < 120
                                                               else 'завелике, відсуньтеся')
@@ -825,7 +831,7 @@ class SessionWindow(QMainWindow):
             il.addWidget(r)
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
-        sep.setStyleSheet('color: #262b34;')
+        sep.setStyleSheet(f'color: {LINE};')
         il.addWidget(sep)
         il.addWidget(label('Індекс навантаження NASA-TLX', 'dim'))
         for item in protocol.TLX:

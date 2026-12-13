@@ -14,6 +14,7 @@
 | [pilot/distractions.py](pilot/distractions.py) | distraction schedule, types and scoring; training drills with hints and feedback |
 | [pilot/padcheck.py](pilot/padcheck.py) | gamepad check before a flight: sticks and buttons live |
 | [pilot/radio.py](pilot/radio.py) | spoken radio calls, message log, link indicator |
+| [pilot/sound.py](pilot/sound.py) | synthesised sound of the flight: motor hum that follows the thrust, impact sounds by the material of what was hit; `python experiment/pilot/sound.py` plays a sound check |
 | [fly.py](fly.py) | runs one flight |
 | [session/app.py](session/app.py) | session window: participant plan, sleepiness, rest recording, flights, ratings |
 | [session/protocol.py](session/protocol.py) | flight plan (drills, practice flights, triplets, variant rotation), rating scales, results table |

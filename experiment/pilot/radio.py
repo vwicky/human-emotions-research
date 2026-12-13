@@ -69,6 +69,10 @@ class Radio:
                 self.speaker = subprocess.Popen(['say', '-v', VOICE, '-r', str(RATE), text],
                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    @property
+    def speaking(self):
+        return self.speaker is not None and self.speaker.poll() is None
+
     def stop(self):
         if self.speaker is not None and self.speaker.poll() is None:
             self.speaker.terminate()

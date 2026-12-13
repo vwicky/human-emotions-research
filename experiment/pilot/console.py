@@ -3,7 +3,8 @@
 The view is the drone's own camera (first person) or a chase camera behind it (third person).
 Switch with V, the button in the top right corner, or the triangle button of the gamepad.
 
-Keyboard: T take off, L land, P Position mode, Esc end the flight, R restart (session only).
+Keyboard: T take off, L land, P Position mode, Esc end the flight, R restart (session only),
+          Enter full screen and back.
           Arrows forward/back/left/right, W/S climb/descend, A/D yaw.
           Space acknowledge, F spot a target, 1/2/3 report the altitude band.
 Gamepad (mode 2): left stick climb and yaw, right stick forward and sideways;
@@ -15,6 +16,7 @@ import math
 import random
 import threading
 import time
+import warnings
 
 import numpy as np
 import pygame
@@ -123,6 +125,7 @@ class Console:
         self.font = pygame.font.SysFont('menlo', 20)
         self.small = pygame.font.SysFont('menlo', 16)
         self.big = pygame.font.SysFont('menlo', 34, bold=True)
+        self.huge = pygame.font.SysFont('menlo', 64, bold=True)
         self.node = Node()
         fpv = f'/world/{world}/model/{drone_model}/link/camera_link/sensor/camera/image'
         self.feeds = {'fpv': CameraFeed(self.node, fpv), 'chase': CameraFeed(self.node, CHASE_TOPIC)}
@@ -155,6 +158,19 @@ class Console:
 
     def warn(self, text):
         self.warning = (text, time.time())
+
+    def toggle_fullscreen(self):
+        """Full screen and back (Enter). display.toggle_fullscreen() reported a failure and gave an
+        odd size on this Mac; the window object switches cleanly and keeps the window size."""
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            window = pygame.Window.from_display_module()
+        full = not pygame.display.is_fullscreen()
+        if full:
+            window.set_fullscreen(True)
+        else:
+            window.set_windowed()
+        self.flight.recorder.event('fullscreen', on=full)
 
     def toggle_view(self):
         self.view = 'chase' if self.view == 'fpv' else 'fpv'
@@ -202,7 +218,7 @@ class Console:
             rows += [(('-  ' if k == 0 else '   ') + line, self.font, FG, 12 if k == len(lines) - 1 else 2)
                      for k, line in enumerate(lines)]
         start = f'Press {names["takeoff"]} to take off'
-        rows.append((start[0].upper() + start[1:], self.font, GOOD, 0))
+        rows.append((start[0].upper() + start[1:] + '.   Enter on the keyboard: full screen.', self.font, GOOD, 0))
         height = sum(font.get_height() + gap for _, font, _, gap in rows) + 40
         rect = pygame.Rect(0, 0, width + 56, height)
         rect.center = (w // 2, h // 2 + 30)
@@ -414,6 +430,21 @@ class Console:
         else:
             below = top.bottom
 
+        # right edge: seconds left to answer the open event (asked for by the author, 13 Dec 2026)
+        count = self.distractions.countdown(now) if not self.flight.finished else None
+        if count:
+            label, left = count
+            colour = BAD if left <= 3 else ACCENT
+            number = self.huge.render(str(max(1, math.ceil(left))), True, (255, 255, 255))
+            caption = self.small.render(label, True, (255, 255, 255))
+            rect = pygame.Rect(0, 0, max(number.get_width(), caption.get_width()) + 40,
+                               number.get_height() + caption.get_height() + 22)
+            rect.midright = (w - 16, int(h * 0.42))
+            self._panel(rect, 215, tuple(int(c * 0.55) for c in colour))
+            pygame.draw.rect(self.screen, colour, rect, 3, border_radius=10)
+            self.screen.blit(caption, caption.get_rect(midtop=(rect.centerx, rect.top + 8)))
+            self.screen.blit(number, number.get_rect(midbottom=(rect.centerx, rect.bottom - 6)))
+
         # training: what happened and which button answers it, or how the answer went
         if self.coaching and now > self.coaching[3]:
             self.coaching = None
@@ -444,7 +475,7 @@ class Console:
             self._lines([('KEYS', self.small, DIM),
                          ('T take off    L land    W/S climb    A/D turn    arrows fly', self.small, FG),
                          ('Space acknowledge    F mark target    1 2 3 altitude band', self.small, FG),
-                         ('V view    R R restart    Esc Esc end flight    H hide', self.small, FG),
+                         ('V view    Enter full screen    R R restart    Esc Esc end flight    H hide', self.small, FG),
                          ('PAD  left stick climb/turn   right stick fly   Menu take off   View land', self.small, FG),
                          ('     RB/A acknowledge   LB/B mark target   D-pad 1 2 3 band   Y view   X X restart', self.small, FG)],
                         (16, h - 16), anchor='bottomleft', alpha=190)
@@ -505,6 +536,7 @@ class Console:
         summary, t_summary = None, None
         while not self.done:
             dt = clock.tick(SEND_HZ) / 1000
+            self.screen = pygame.display.get_surface()      # its size changes with full screen and resizing
             for e in pygame.event.get():
                 if e.type == pygame.QUIT:
                     self.done = True
@@ -516,6 +548,8 @@ class Console:
                             self.toast = ('PRESS ESC AGAIN TO END THE FLIGHT', time.time())
                         else:
                             self.done = True
+                    elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        self.toggle_fullscreen()
                     elif e.key == pygame.K_v:
                         self.toggle_view()
                     elif e.key == pygame.K_h:

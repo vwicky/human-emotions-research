@@ -235,6 +235,15 @@ class Distraction:
         """Return True if the action was taken by this distraction."""
         return False
 
+    def countdown(self, now):
+        """(label, seconds left) until the consequence of an open event, shown to the pilot; None when
+        nothing runs out. Events that have to be noticed first (the target) show no countdown."""
+        if self.onset is None or self.done or self.penalized:
+            return None
+        limit = self.penalty_at if self.penalty_at is not None else self.give_up
+        left = limit - (now - self.onset)
+        return ('ANSWER', left) if 0 < left < math.inf else None
+
     def finish(self, ctx, outcome, value=''):
         self.outcome, self.response_value, self.done = outcome, value, True
         if outcome in ('success', 'wrong', 'late') and self.response_time is None and self.onset:
@@ -352,6 +361,12 @@ class _HoldTask(Distraction):
             self.finish(ctx, 'missed')
             ctx.radio.call(self.clear_text)
 
+    def countdown(self, now):
+        if not self.done and self.onset is not None and getattr(self, '_since', None) is not None:
+            return 'HOLD', self.hold - (now - self._since)
+        base = super().countdown(now)
+        return ('STOP', base[1]) if base else None      # no button answers it: the drone has to stop
+
 
 class Airspace(_HoldTask):
     """D3: traffic advisory; climb above or descend below a height and hold it."""
@@ -459,6 +474,9 @@ class Target(Distraction):
         if ctx.now - self.onset > self.visible + self.grace:
             self.finish(ctx, 'missed')
 
+    def countdown(self, now):
+        return None                         # spotting it is the task
+
     def respond(self, ctx, action):
         if action != 'spot':
             return False
@@ -519,6 +537,11 @@ class Interference(Distraction):
     def consequence(self, ctx):
         ctx.video_lost(3.0)
         return 'video lost 3 s'
+
+    def countdown(self, now):
+        if self.onset is None or self.done or now - self.onset < self.duration:
+            return None                     # it counts once the picture is back
+        return 'REPORT', self.give_up - (now - self.onset)
 
 
 FACTORY = {'D1': LowBattery, 'D2': AltitudeReport, 'D3': Airspace, 'D4': Hold,
@@ -601,6 +624,11 @@ class DistractionManager:
             if d.done:
                 self.active.remove(d)
                 self._close(d)
+
+    def countdown(self, now):
+        """The open event that runs out first: (label, seconds left), or None."""
+        running = [c for c in (d.countdown(now) for d in self.active) if c and c[1] > 0]
+        return min(running, key=lambda c: c[1]) if running else None
 
     @property
     def all_done(self):

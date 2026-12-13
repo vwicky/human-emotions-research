@@ -761,6 +761,13 @@ class SessionWindow(QMainWindow):
                                 'симулятор запускається знову для того самого польоту.')
             self._show_flight()
             return
+        if summary.get('ended_by') == 'restart' and self.free:
+            # a free flight has no attempt that counts: the flight before the restart stays a flight
+            (self.folder / 'done.json').write_text(json.dumps({'closed_at': time.time()}))
+            p.log(self.session, 'flight_restart', flight=f.flight, crashed=summary.get('crashed'),
+                  flight_time_s=summary.get('flight_time_s'), gates_passed=summary.get('gates_passed'))
+            self._show_flight()
+            return
         if summary.get('ended_by') == 'restart':
             # kept as data: the attempt counts as a restart of this flight, the flight starts again
             self.folder.rename(self.folder.with_name(self.folder.name + '_restarted'))

@@ -4,7 +4,7 @@ The view is the drone's own camera (first person) or a chase camera behind it (t
 Switch with V, the button in the top right corner, or the triangle button of the gamepad.
 
 Keyboard: T take off, L land, P Position mode, Esc end the flight, R restart (session only),
-          Enter full screen and back.
+          Enter full screen and back, M sound on and off.
           Arrows forward/back/left/right, W/S climb/descend, A/D yaw.
           Space acknowledge, F spot a target, 1/2/3 report the altitude band.
 Gamepad (mode 2): left stick climb and yaw, right stick forward and sideways;
@@ -25,6 +25,7 @@ from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node
 
 from pilot.distractions import ALT_BANDS, BRIEFINGS, BUTTONS, DRILL_TITLES, HINTS, feedback
+from pilot.sound import FlightSound
 from sim.director import CHASE_TOPIC
 
 SEND_HZ = 50
@@ -154,6 +155,8 @@ class Console:
         self.briefing = briefing                # key of the briefing shown before take-off, or None
         self.free = free                        # a free flight: no task shown
         self._triggers = {}                     # trigger axis -> pressed (logged like buttons)
+        self.sound = FlightSound(world)         # motor hum and impact sounds (the radio opened the mixer)
+        self._impacts_heard = 0
         self.coaching = None                    # training: (title, text, colour, until) shown below the alert
         self._drill_intro = False
         self._escape_at = 0.0
@@ -504,7 +507,7 @@ class Console:
             self._lines([('KEYS', self.small, DIM),
                          ('T take off    L land    W/S climb    A/D turn    arrows fly', self.small, FG),
                          ('Space acknowledge    F mark target    1 2 3 altitude band', self.small, FG),
-                         ('V view    Enter full screen    R R restart    Esc Esc end flight    H hide', self.small, FG),
+                         ('V view    Enter full screen    M sound    R R restart    Esc Esc end flight    H hide', self.small, FG),
                          ('PAD  left stick climb/turn   right stick fly   Menu take off   View land', self.small, FG),
                          ('     RB/A acknowledge   LB/B mark target   D-pad 1 2 3 band   Y view   X X restart', self.small, FG)],
                         (16, h - 16), anchor='bottomleft', alpha=190)
@@ -580,6 +583,10 @@ class Console:
                             self.done = True
                     elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                         self.toggle_fullscreen()
+                    elif e.key == pygame.K_m:
+                        on = self.sound.toggle()
+                        self.flight.recorder.event('sound', on=on)
+                        self.toast = ('SOUND ON' if on else 'SOUND OFF', time.time())
                     elif e.key == pygame.K_v:
                         self.toggle_view()
                     elif e.key == pygame.K_h:
@@ -654,6 +661,13 @@ class Console:
                 self.done = True
             self.radio.update()
             self.link.update(dt)
+            self.sound.update(dt, s.armed and not self.flight.finished, s.landed == 1,
+                              max(abs(s.attitude[0]), abs(s.attitude[1])), sticks[2], self.radio.speaking)
+            if self.flight.impacts > self._impacts_heard:
+                self._impacts_heard = self.flight.impacts
+                thing, material, distance = self.sound.impact(s.position, s.accel)
+                self.flight.recorder.event('impact_object', object=thing, material=material,
+                                           distance=None if distance is None else round(distance, 2))
             self._draw_video()
             self._draw_hud()
             if self.briefing and self.flight.t_armed is None:
@@ -662,5 +676,6 @@ class Console:
                 self._draw_summary(summary)
             pygame.display.flip()
         self.radio.stop()
+        self.sound.stop()
         pygame.quit()
         return summary

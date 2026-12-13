@@ -29,6 +29,8 @@ SIM_ERROR_DEPTH = -1.0  # m; below the ground the physics has failed too
 UPSET_TILT = 70.0       # deg; beyond this the drone is out of control (an upset)
 RECOVERED_TILT = 30.0   # deg; back under this the upset counts as recovered
 CRASH_TILT = 45.0       # deg; a flight that ends tilted more than this ended on its side or back (a crash)
+FLIPPED_AFTER = 3.0     # s beyond the upset tilt without recovery: the drone lies flipped, it will not fly again
+FORCE_DISARM = 21196    # PX4's magic number: disarm in any state (a flipped drone does not count as landed)
 
 
 # ---------------------------------------------------------------- MAVLink
@@ -139,8 +141,13 @@ class MavLink:
                                         m.MAV_MISSION_TYPE_MISSION)
         return False
 
-    def disarm(self):
-        self.conn.arducopter_disarm()
+    def disarm(self, force=False):
+        if not force:
+            self.conn.arducopter_disarm()
+            return
+        self.conn.mav.command_long_send(self.conn.target_system, self.conn.target_component,
+                                        mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM, 0,
+                                        0, FORCE_DISARM, 0, 0, 0, 0, 0)
 
     def takeoff(self):
         self.conn.set_mode('TAKEOFF')
@@ -271,8 +278,14 @@ class FlightRecorder:
 class Flight:
     """Ties the MAVLink state, the gate tracker and the recorder; computes the error measures."""
 
-    def __init__(self, mav, variant, level_name, recorder, gates_limit=None):
+    def __init__(self, mav, variant, level_name, recorder, gates_limit=None, crash_ends=False):
+        """crash_ends: a drone that stays flipped ends the flight (measured flights, which are never
+        restarted); otherwise the pilot restarts or ends it."""
         level = course.LEVELS[level_name]
+        self.crash_ends = crash_ends
+        self.crash_ended = False                # the flight was ended because the drone stayed flipped
+        self.crash_ended_at = None
+        self._upset_since = None
         self.mav, self.recorder = mav, recorder
         self.variant, self.level = variant, level
         self.tracker = GateTracker(variant, level.gate_opening, gates_limit)
@@ -327,7 +340,7 @@ class Flight:
                 self.recorder.event('gate', **asdict(e))
             self._advance(s.position)
         if s.armed:
-            self._track_tilt(math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))))
+            self._track_tilt(math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))), now)
         if s.armed and abs(s.accel - GRAVITY) > IMPACT_ACCEL and now - self._last_impact > 1.0:
             self.impacts += 1
             self._last_impact = now
@@ -388,17 +401,33 @@ class Flight:
             self.end_requested = True
             self.recorder.event('landed_end', x=float(s.position[0]), y=float(s.position[1]))
 
-    def _track_tilt(self, tilt):
-        """Upsets: tilt beyond 70 degrees; recovered when back under 30 degrees."""
+    def _track_tilt(self, tilt, now):
+        """Upsets: tilt beyond 70 degrees; recovered when back under 30 degrees. An upset that lasts
+        ends a measured flight as a crash."""
         self.tilt = tilt
         self.max_tilt = max(self.max_tilt, tilt)
         if not self._in_upset and tilt > UPSET_TILT:
-            self._in_upset = True
+            self._in_upset, self._upset_since = True, now
             self.recorder.event('upset', tilt=tilt)
         elif self._in_upset and tilt < RECOVERED_TILT:
-            self._in_upset = False
+            self._in_upset, self._upset_since = False, None
             self.upsets += 1
             self.recorder.event('upset_recovered', tilt=tilt)
+        if self.crash_ends and self.flipped and not self.end_requested:
+            self.end_requested = self.crash_ended = True
+            self.crash_ended_at = now
+            s = self.mav.state
+            self.recorder.event('crash_end', tilt=tilt, x=float(s.position[0]), y=float(s.position[1]),
+                                z=float(s.position[2]), route_m=round(self.progress, 1))
+
+    @property
+    def in_upset(self):
+        return self._in_upset
+
+    @property
+    def flipped(self):
+        """The drone has been beyond the upset tilt for some seconds: it lies on its side or back."""
+        return self._upset_since is not None and time.time() - self._upset_since >= FLIPPED_AFTER
 
     @property
     def yard_time_left(self):
@@ -432,7 +461,8 @@ class Flight:
             'impacts': self.impacts,
             'upsets': self.upsets,
             # a crash: the flight ended with the drone on its side or back, or the physics failed
-            'crashed': self.sim_error or (self.t_armed is not None and self.tilt > CRASH_TILT),
+            'crashed': self.sim_error or self.crash_ended or (self.t_armed is not None and self.tilt > CRASH_TILT),
+            'crash_ended': self.crash_ended,
             'final_tilt_deg': self.tilt,
             'delivered': self.delivered_at is not None,
             'delivery_offset_m': self.delivery_offset,

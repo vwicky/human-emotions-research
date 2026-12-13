@@ -81,7 +81,10 @@ def main():
     }
     recorder = FlightRecorder(folder, meta)
     drill = args.stage if args.phase == 'drill' else None
-    flight = Flight(mav, args.course, args.level, recorder, gates_limit=DRILL_GATES.get(drill))
+    # a measured flight is flown once: a crash ends it and is its result (decided 14 Dec 2026)
+    measured = args.phase == 'measured'
+    flight = Flight(mav, args.course, args.level, recorder, gates_limit=DRILL_GATES.get(drill),
+                    crash_ends=measured)
     radio = Radio(recorder)
     link = LinkIndicator(radio.beep)
     console = None
@@ -89,7 +92,7 @@ def main():
                   warn=lambda text: console.warn(text), interference=lambda d: console.interference(d),
                   hold=lambda sec, why: console.hold(sec, why), video_lost=lambda sec: console.video_lost(sec),
                   forced_descent=lambda sec: console.forced_descent(sec),
-                  coach=lambda what, d: console.coach(what, d))
+                  coach=lambda what, d: console.coach(what, d), upset=lambda: flight.in_upset)
     distractions = DistractionManager(args.level, args.phase, args.stage, np.random.default_rng(seed + 1), ctx,
                                       recorder, flight.route_length)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
@@ -97,7 +100,7 @@ def main():
                       f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
                       session=args.session, drill=drill,
                       briefing=drill or (args.phase if args.phase in ('practice', 'free') else None),
-                      free=args.phase == 'free')
+                      free=args.phase == 'free', restartable=not measured)
 
     result = {}
 
@@ -110,7 +113,9 @@ def main():
             # 'landed': ended by disarming after landing; 'stopped': window closed while airborne or before takeoff
             # 'restart': the pilot restarted the flight (session mode)
             # 'sim_error': the physics failed (impossible speed); a technical end, the flight is repeated
+            # 'crashed': the drone stayed flipped in a measured flight; the flight counts as flown
             summary['ended_by'] = ('sim_error' if flight.sim_error else 'restart' if console.restart
+                                   else 'crashed' if flight.crash_ended
                                    else 'landed' if flight.finished else 'stopped')
             result.update(summary)
         return result

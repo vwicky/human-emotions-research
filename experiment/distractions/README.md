@@ -19,7 +19,7 @@ Distractions are secondary tasks and events that a real UAV operator meets durin
 | D1 | Low battery warning | PX4 → QGroundControl (real vehicle warning, spoken by QGC) | the simulated battery is drained faster, PX4 raises its low battery warning | acknowledge with the "ack" key, keep flying | acknowledged within 10 s |
 | D2 | Altitude report request | radio call from "mission control" (spoken + shown in the app) | "Drone one, report altitude" | press the key of the matching altitude band (for example 1: below 5 m, 2: 5 to 10 m, 3: above 10 m) | band matches telemetry at the moment of the answer; answered within 10 s |
 | D3 | Airspace advisory | radio call | "Manned aircraft north of you, descend below 5 metres" (or "climb above 10") | change height as told and hold it | telemetry inside the band within 8 s and held for 5 s |
-| D4 | Hold instruction | radio call | "Hold position for five seconds" | stop and hover | horizontal speed below 0.5 m/s within 4 s, held 5 s |
+| D4 | Hold instruction | radio call | "Hold position for five seconds" | stop and hover | horizontal speed below 0.5 m/s within 6 s, held 5 s |
 | D5 | Mission change | radio call | "Skip gate five" or "Fly gate four again" | change the route | from the gate log: the skipped gate is not passed, or the repeated gate is passed again |
 | D6 | Target spotting | camera view (Gazebo spawns a coloured marker near the route) | a marker appears for a few seconds within the field of view | press the "spot" key | pressed while the marker is visible; false presses counted |
 | D7 | GPS degradation (optional) | PX4 failure injection → QGC | GPS is switched off for some seconds, PX4 falls back to altitude mode and the drone drifts | keep the drone stable by hand, continue when Position mode returns | no crash, distance drifted |
@@ -83,7 +83,24 @@ Added 13 Dec 2026 at the author's request, after a video interference was report
 
 Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned point of the route, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.
 
-Times use the host clock, the same as all other signals. The flight summary adds the counts per outcome, the mean response time, the number of false responses and `gate_errors` (missed gates without the ones skipped on instruction).
+Times use the host clock, the same as all other signals. The flight summary adds the counts per outcome, the mean response time, the number of false responses (in total and by kind, section 4a) and `gate_errors` (missed gates without the ones skipped on instruction).
+
+## 4a. Changes after the first full session (14 Dec 2026)
+
+Decided with the author after his session 1 (63 min, 14 flights).
+
+Hold limit. The time allowed to stop after "Hold position" (D4) is 6 s instead of 4 s. In that session 5 of 7 holds were late with stopping times of 4.5 to 9.1 s: from 6 m/s in a wind of 5 to 6 m/s the drone needs 3 to 4 s to stop, and a gust pushes the speed over 0.5 m/s again. The consequence still comes 9 s after the call. Flights recorded under the old limit are scored again from `response_time_s`, which is the time to the stop and does not depend on the limit.
+
+False presses by kind. A press that answers nothing was counted as one number, but of the 86 such presses of that session (all attempts) only 9 were false alarms: 44 came while the drone lay flipped after a crash, 22 were another event's button and 11 were second presses. Each `false_response` event now has a `context`, and the summary has one count per kind next to the total:
+
+| Context | Summary field | Meaning |
+|---|---|---|
+| `alarm` | `false_alarm` | nothing was open and the drone was under control: a false alarm in the strict sense |
+| `wrong_button` | `false_wrong_button` | an event was open, but another button answers it (for example acknowledge pressed on an altitude or hold call) |
+| `after_event` | `false_after_event` | within 3 s after an event was settled: a second press or a late answer |
+| `upset` | `false_upset` | the drone was tilted beyond 70 degrees and not yet recovered: the pilot tries every button after a crash |
+
+The order of the checks is upset, wrong button, after event, alarm. Earlier recordings are classified the same way from their event logs.
 
 ## 5. How each channel is produced
 

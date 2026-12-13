@@ -75,6 +75,10 @@ An event with a hint shows a panel below the alert banner with what happened and
 
 Then four practice flights like the measured ones (easy, medium, hard, hard), with ratings. The first three show every type between them (flight 1: D8, D2, D9; flight 2: D6, D4, D1, D9; flight 3: D5, D2, D6, D8, D4 and D9 twice), the fourth is drawn like a measured hard flight. There are no hints; feedback appears only after an error. Measured flights have no coaching at all.
 
+## 3c. Countdown
+
+Added 13 Dec 2026 at the author's request, after a video interference was reported about one second too late. While an event is open, a box at the right edge of the pilot window counts the seconds left until its consequence (red for the last three): ANSWER for the alarms and the altitude report (10 or 12 s), REPORT for the 5 s after the picture has returned from an interference, STOP for the 9 s after a hold call and HOLD for the 5 s the drone has to stay still. The target (D6) has no countdown, because noticing it is the task, and neither has the closed gate (D5), which has no time limit. The countdown is shown in all flights, training and measured, so the task is the same in both. It makes an open event hard to overlook, so for the events with a countdown the response time carries more information than the count of misses.
+
 ## 4. What is logged per event
 
 Each flight folder gets `distractions.csv` and matching `distraction` lines in `events.jsonl`: index, type, variant, prompt, required response, planned point of the route, issued time, onset time (when the operator can perceive it), response time, response value, outcome, and the flight state at onset (position, height, speed, next gate, view). Outcomes: success, wrong, late (right response after the deadline), missed, unresolved (D5 when the flight ended before the gate), not_presented. Answers given with no open distraction are logged as `false_response`. Radio calls and read-backs are logged as `radio_call` and `radio_reply`.

@@ -43,6 +43,15 @@ PAD_ACTIONS = {pygame.CONTROLLER_BUTTON_A: 'ack', pygame.CONTROLLER_BUTTON_B: 's
                pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: 'ack', pygame.CONTROLLER_BUTTON_LEFTSHOULDER: 'spot',
                pygame.CONTROLLER_BUTTON_DPAD_DOWN: 'band1', pygame.CONTROLLER_BUTTON_DPAD_RIGHT: 'band2',
                pygame.CONTROLLER_BUTTON_DPAD_UP: 'band3'}
+PAD_BUTTONS = {pygame.CONTROLLER_BUTTON_A: 'A', pygame.CONTROLLER_BUTTON_B: 'B', pygame.CONTROLLER_BUTTON_X: 'X',
+               pygame.CONTROLLER_BUTTON_Y: 'Y', pygame.CONTROLLER_BUTTON_BACK: 'View',
+               pygame.CONTROLLER_BUTTON_GUIDE: 'Home', pygame.CONTROLLER_BUTTON_START: 'Menu',
+               pygame.CONTROLLER_BUTTON_LEFTSTICK: 'left stick press',
+               pygame.CONTROLLER_BUTTON_RIGHTSTICK: 'right stick press',
+               pygame.CONTROLLER_BUTTON_LEFTSHOULDER: 'LB', pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: 'RB',
+               pygame.CONTROLLER_BUTTON_DPAD_UP: 'D-pad up', pygame.CONTROLLER_BUTTON_DPAD_DOWN: 'D-pad down',
+               pygame.CONTROLLER_BUTTON_DPAD_LEFT: 'D-pad left', pygame.CONTROLLER_BUTTON_DPAD_RIGHT: 'D-pad right'}
+PAD_TRIGGERS = {pygame.CONTROLLER_AXIS_TRIGGERLEFT: 'LT', pygame.CONTROLLER_AXIS_TRIGGERRIGHT: 'RT'}
 ACTION_TEXT = {'ack': 'ACKNOWLEDGED', 'spot': 'TARGET MARKED',
                'band1': 'ALTITUDE BAND 1 REPORTED', 'band2': 'ALTITUDE BAND 2 REPORTED',
                'band3': 'ALTITUDE BAND 3 REPORTED'}
@@ -118,7 +127,7 @@ class Sticks:
 
 class Console:
     def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
-                 session=False, drill=None, briefing=None):
+                 session=False, drill=None, briefing=None, free=False):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -143,6 +152,8 @@ class Console:
         self.session = session                  # session mode: no scores, the window closes after landing
         self.drill = drill                      # number of the training drill, or None
         self.briefing = briefing                # key of the briefing shown before take-off, or None
+        self.free = free                        # a free flight: no task shown
+        self._triggers = {}                     # trigger axis -> pressed (logged like buttons)
         self.coaching = None                    # training: (title, text, colour, until) shown below the alert
         self._drill_intro = False
         self._escape_at = 0.0
@@ -158,6 +169,21 @@ class Console:
 
     def warn(self, text):
         self.warning = (text, time.time())
+
+    def _log_input(self, e):
+        """Every gamepad button and keyboard key, down and up, as it was pressed (the sticks are in
+        the telemetry). The triggers are axes; they count as pressed beyond half way."""
+        log = self.flight.recorder.event
+        if e.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP):
+            log('button', device='pad', name=PAD_BUTTONS.get(e.button, f'button {e.button}'),
+                down=e.type == pygame.CONTROLLERBUTTONDOWN)
+        elif e.type in (pygame.KEYDOWN, pygame.KEYUP):
+            log('button', device='keys', name=pygame.key.name(e.key), down=e.type == pygame.KEYDOWN)
+        elif e.type == pygame.CONTROLLERAXISMOTION and e.axis in PAD_TRIGGERS:
+            pressed = e.value > 16000
+            if pressed != self._triggers.get(e.axis, False):
+                self._triggers[e.axis] = pressed
+                log('button', device='pad', name=PAD_TRIGGERS[e.axis], down=pressed)
 
     def toggle_fullscreen(self):
         """Full screen and back (Enter). display.toggle_fullscreen() reported a failure and gave an
@@ -401,10 +427,13 @@ class Console:
                                              else 'LAND  H')
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
-        top = self._lines([(f'{int(t // 60):02d}:{int(t % 60):02d}', self.small, DIM),
-                           (target, self.big, FG),
-                           (f'passed {passed}   missed {missed}', self.small, BAD if missed else GOOD)],
-                          (w // 2, 14), anchor='midtop')
+        clock = (f'{int(t // 60):02d}:{int(t % 60):02d}', self.small, DIM)
+        if self.free:
+            top = self._lines([clock, ('FREE FLIGHT', self.big, FG)], (w // 2, 14), anchor='midtop')
+        else:
+            top = self._lines([clock, (target, self.big, FG),
+                               (f'passed {passed}   missed {missed}', self.small, BAD if missed else GOOD)],
+                              (w // 2, 14), anchor='midtop')
 
         # top right: link, battery, view button
         blink = self.link.alarmed and int(now * 3) % 2 == 0
@@ -538,6 +567,7 @@ class Console:
             dt = clock.tick(SEND_HZ) / 1000
             self.screen = pygame.display.get_surface()      # its size changes with full screen and resizing
             for e in pygame.event.get():
+                self._log_input(e)
                 if e.type == pygame.QUIT:
                     self.done = True
                 elif e.type == pygame.KEYDOWN:

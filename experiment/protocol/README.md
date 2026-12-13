@@ -19,14 +19,26 @@ All levels fly the same route (decided 13 Dec 2026): a level changes the gate op
 
 The flight order is drawn once when the participant's plan is created and stored in `plan.json` with its seed, so it can be shown and checked later.
 
+## Users, free flights and the session window
+
+Added 13 Dec 2026 at the author's request. The session window starts with the username, so recordings of different people cannot be mixed up: the name (letters of any alphabet, digits, hyphen, underscore) is the name of the folder under `recordings/`. A new user confirms the consent to the recording once (`consent.json`). Then there are two ways on:
+
+- Free flight: no task, no radio, no alarms, on the easy course A without wind, to learn the controls. It is recorded like the other flights (webcam video `session_free_<time>.mkv`, flight folder with number 00, log `session_free.jsonl`), has no ratings and can be flown any number of times.
+- Recorded session: the plan of the user (drawn at the first start from the chosen profile) with drills, practice flights and measured flights. Besides the two plans of the table above there is a trial plan for checking the whole chain: 30 s of rest and one full flight of the medium level with ratings and the questionnaire.
+
+The window and the questionnaires are in Ukrainian, because the pilots are Ukrainian speakers; the pilot window and the radio stay in English, as aviation radio is. The scales are the author's own translations of the English originals (no validated Ukrainian versions were at hand).
+
+After a recording the window can process it (the extraction of `research/src/opstate/extract/session.py`, about a third of the video's length) and open the report page of the user in the browser (`research/src/opstate/report`); both can also be started from the first page for a user who has recordings.
+
 ## One session
 
 0. Camera check: live picture of the built-in camera with the face found, its size and brightness. The camera is chosen by name; the computer's own camera is used, not a phone (an iPhone nearby appears as a Continuity Camera and may even come first in OpenCV's numbering).
 1. Sleepiness, Karolinska Sleepiness Scale (KSS, 1 to 9).
 2. Rest recording: 2 minutes sitting still in front of a fixation cross. It gives a personal baseline for the webcam signals (pulse, face). The experimenter can cut it short with Esc; that is logged.
 3. Flights. Before each flight the window shows the task and the keys, but not the level. The pilot window opens, the pilot takes off, flies gates 1 to 12 in order (gate 4 inside a barn that is flown through from door to door, the slalom, gate 9 in an alley between two sheds), delivers the load in the farm yard (lands within 4 m of the DROP pad and stays 3 s on the ground, then takes off again) and lands on the H pad. PX4's own disarm after landing is switched off (COM_DISARM_LAND 0) so the delivery landing does not end the flight; the pilot window ends the flight 3 s after a landing anywhere else (30 s more are allowed in the yard after the delivery; the banner counts them down and names the keys W and T) and closes by itself.
-4. After each practice and measured flight, before any score is shown: a stress rating (0 to 100) and the six raw NASA-TLX scales (0 to 100 in steps of 5). The scales start without a handle, so no middle value is suggested. Then the flight's scores are shown.
-5. KSS again at the end.
+4. After each practice and measured flight, before any score is shown: a stress rating (0 to 100), valence and arousal (1 to 9) and the six raw NASA-TLX scales (0 to 100 in steps of 5). The scales start without a handle, so no middle value is suggested. Then the flight's scores are shown.
+5. After the last flight of the session a short questionnaire: stress and effort of the session as a whole (0 to 100), the kind of event that disturbed most (one of the seven event types, the wind, the course itself, or none), discomfort (eye strain, dizziness or nausea, headache, tension in the hands, none) and a free comment. Saved as `session_<n>_questionnaire.json` and in the session log.
+6. KSS again at the end.
 
 Timing (second course layout, to be confirmed by the first full session): a drill takes 1 to 2 minutes, a flight about 3 minutes, the rating about 40 s. Each flight gets a fresh simulator on its own world (started in about 25 s); the next world starts while the pilot rates, so a flight cycle takes about 4 to 5 minutes. Session 1 of the main plan (training and two triplets) takes about 55 to 60 minutes, session 2 about 30, the guest session about 55 to 60.
 
@@ -54,12 +66,16 @@ Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s wi
 | `plan.json` | plan, seed, consent confirmation |
 | `session_<n>.jsonl` | session events on the host clock: start, camera check, KSS, video start and end, rest start and end, flight start and end, ratings, void attempts |
 | `session_<n>_<time>.mkv`, `..._frames.csv` | session video and the time of every frame |
-| `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl`, `distractions.csv`, `summary.json`, `ratings.json` (a drill: `done.json` instead), `fly.log` |
+| `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl` (with every gamepad button and keyboard key as a `button` event), `distractions.csv`, `summary.json`, `ratings.json` (a drill or free flight: `done.json` instead), `fly.log` |
+| `consent.json`, `session_<n>_questionnaire.json` | the consent of the user; the answers after the session |
+| `session_free.jsonl`, `session_free_<time>.mkv` | log and videos of the free flights |
+| `extract/`, `report/`, `process.log` | signals extracted from the videos, the report page, the output of the last processing |
 | `logs/sim_f<NN>.log` | PX4 and Gazebo output for the flight |
 | `flights.csv` | one row per flown practice or measured flight: plan, error measures, distraction results, stress, TLX, KSS of the session; the input of the analysis |
 
 ## Scales
 
 - Stress: "How stressed did you feel during this flight?", not at all to extremely.
+- Valence and arousal: the two scales of the Self-Assessment Manikin (Bradley and Lang 1994), 9 points, worded without the pictures ("unpleasant to pleasant", "calm to excited"); used per task in StressID, AVCAffe and SWELL-KW. They give the emotion classifiers a self-report to be compared with.
 - NASA-TLX, raw (unweighted mean of six subscales; Hart and Staveland 1988, Hart 2006): mental demand, physical demand, temporal demand, performance (perfect to failure), effort, frustration; item wording of the NASA paper form.
 - KSS (Akerstedt and Gillberg 1990), version with all nine steps labelled.

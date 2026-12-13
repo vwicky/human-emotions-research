@@ -8,8 +8,10 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
   triplet (randomised block design); the course variant rotates so that over four triplets every
   level is flown on every variant exactly once;
 - main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session;
-- after each practice and measured flight a stress rating and the raw NASA-TLX (none after a
-  drill); KSS at the start and end of a session;
+- after each practice and measured flight a stress rating, valence and arousal and the raw
+  NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
+  after the last flight of a session;
+- a free flight (no task, no events) can be flown and is recorded at any time, outside the plan;
 - a 2-minute rest recording at the start of each session.
 """
 from dataclasses import asdict, dataclass
@@ -21,16 +23,22 @@ import random
 
 LEVELS = ('easy', 'medium', 'hard')
 VARIANTS = ('a', 'b', 'c', 'd')
-DRILLS = ('Flying', 'Alarms', 'Radio', 'Targets')       # one drill each, on the easy course
+# The session window and the questionnaires are in Ukrainian (decided 13 Dec 2026; the pilots are
+# Ukrainian speakers), the pilot window and the radio stay in English. The scales are the author's
+# own translations of the English originals; no validated Ukrainian versions were at hand.
+DRILLS = ('керування', 'тривоги', 'радіо', 'цілі')       # one drill each, on the easy course
 PRACTICE_LEVELS = ('easy', 'medium', 'hard', 'hard')
-REST_S = 120
+LEVEL_NAMES = {'easy': 'легкий', 'medium': 'середній', 'hard': 'складний'}
 
-# sessions as lists of blocks: 'practice' or a triplet number
+# sessions as lists of blocks: 'training', 'trial' or a triplet number; rest_s: the rest recording
 PROFILES = {
-    'main': {'label': 'Main operator: 4 drills, 4 practice flights, 4 triplets in 2 sessions',
-             'sessions': [['training', 1, 2], [3, 4]]},
-    'guest': {'label': 'Guest pilot: 4 drills, 4 practice flights, 2 triplets in 1 session',
-              'sessions': [['training', 1, 2]]},
+    'main': {'label': 'Основний оператор: 4 вправи, 4 тренувальні польоти, 4 трійки у 2 сесіях',
+             'sessions': [['training', 1, 2], [3, 4]], 'rest_s': 120},
+    'guest': {'label': 'Гість: 4 вправи, 4 тренувальні польоти, 2 трійки в 1 сесії',
+              'sessions': [['training', 1, 2]], 'rest_s': 120},
+    # a short check of the whole chain: one full flight with events, ratings and the questionnaire
+    'trial': {'label': 'Проба: 30 с спокою і один повний політ середнього рівня',
+              'sessions': [['trial']], 'rest_s': 30},
 }
 
 
@@ -47,13 +55,17 @@ class PlannedFlight:
 
     @property
     def rated(self):
-        return self.phase != 'drill'
+        return self.phase in ('practice', 'measured')
 
     @property
     def title(self):
         if self.phase == 'drill':
-            return f'drill {self.stage}: {DRILLS[self.stage - 1].lower()}'
-        return f'practice {self.stage}' if self.phase == 'practice' else f'triplet {self.triplet}'
+            return f'вправа {self.stage}: {DRILLS[self.stage - 1]}'
+        if self.phase == 'practice':
+            return f'тренувальний політ {self.stage}'
+        if self.phase == 'free':
+            return 'вільний політ'
+        return f'трійка {self.triplet}' if self.triplet else 'пробний політ'
 
 
 def make_plan(participant, profile, seed=None):
@@ -68,6 +80,11 @@ def make_plan(participant, profile, seed=None):
     flights, number = [], 0
     for s, blocks in enumerate(PROFILES[profile]['sessions'], start=1):
         for block in blocks:
+            if block == 'trial':
+                number += 1
+                flights.append(PlannedFlight(number, s, 'measured', None, 'medium', variants[0],
+                                             rng.randrange(100_000)))
+                continue
             if block == 'training':
                 for i in range(len(DRILLS)):
                     number += 1
@@ -95,33 +112,76 @@ def make_plan(participant, profile, seed=None):
 
 # ---------------------------------------------------------------- ratings
 
-STRESS = ('stress', 'Stress', 'How stressed did you feel during this flight?', 'Not at all', 'Extremely')
+# every scale: (key, title, question, low end, high end[, lowest value, highest value, step])
+STRESS = ('stress', 'Стрес', 'Наскільки сильний стрес ви відчували під час цього польоту?',
+          'Зовсім ні', 'Надзвичайно сильний')
 
-# raw NASA-TLX (Hart and Staveland 1988), item wording of the NASA paper form, 0 to 100 in steps of 5
+# Valence and arousal as in the Self-Assessment Manikin (Bradley and Lang 1994), 9 points, worded
+# without the pictures; used per task in StressID, AVCAffe and SWELL-KW.
+VALENCE = ('valence', 'Настрій', 'Як ви почувалися під час цього польоту: неприємно чи приємно?',
+           '1 дуже неприємно', '9 дуже приємно', 1, 9, 1)
+AROUSAL = ('arousal', 'Збудження', 'Наскільки спокійно чи збуджено ви почувалися під час цього польоту?',
+           '1 дуже спокійно', '9 дуже збуджено', 1, 9, 1)
+
+# raw NASA-TLX (Hart and Staveland 1988), items of the NASA paper form, 0 to 100 in steps of 5
 TLX = [
-    ('mental', 'Mental demand', 'How mentally demanding was the task?', 'Very low', 'Very high'),
-    ('physical', 'Physical demand', 'How physically demanding was the task?', 'Very low', 'Very high'),
-    ('temporal', 'Temporal demand', 'How hurried or rushed was the pace of the task?', 'Very low', 'Very high'),
-    ('performance', 'Performance',
-     'How successful were you in accomplishing what you were asked to do?', 'Perfect', 'Failure'),
-    ('effort', 'Effort',
-     'How hard did you have to work to accomplish your level of performance?', 'Very low', 'Very high'),
-    ('frustration', 'Frustration',
-     'How insecure, discouraged, irritated, stressed, and annoyed were you?', 'Very low', 'Very high'),
+    ('mental', 'Розумове навантаження', 'Наскільки розумово напруженим було завдання?',
+     'Дуже низьке', 'Дуже високе'),
+    ('physical', 'Фізичне навантаження', 'Наскільки фізично напруженим було завдання?',
+     'Дуже низьке', 'Дуже високе'),
+    ('temporal', 'Часовий тиск', 'Наскільки поспішним або квапливим був темп завдання?',
+     'Дуже низький', 'Дуже високий'),
+    ('performance', 'Успішність', 'Наскільки успішно ви виконали те, що від вас вимагалося?',
+     'Ідеально', 'Невдача'),
+    ('effort', 'Зусилля', 'Наскільки важко вам довелося працювати, щоб досягти свого рівня виконання?',
+     'Дуже малі', 'Дуже великі'),
+    ('frustration', 'Фрустрація',
+     'Наскільки невпевнено, знеохочено, роздратовано, напружено та прикро ви почувалися?',
+     'Дуже мало', 'Дуже сильно'),
 ]
 
 # Karolinska Sleepiness Scale (Akerstedt and Gillberg 1990), version with all nine steps labelled
+KSS_QUESTION = 'Наскільки сонно ви почувалися протягом останніх 5 хвилин?'
 KSS = [
-    'Extremely alert',
-    'Very alert',
-    'Alert',
-    'Rather alert',
-    'Neither alert nor sleepy',
-    'Some signs of sleepiness',
-    'Sleepy, but no effort to keep awake',
-    'Sleepy, some effort to keep awake',
-    'Very sleepy, great effort to keep awake, fighting sleep',
+    'Надзвичайно бадьоро',
+    'Дуже бадьоро',
+    'Бадьоро',
+    'Досить бадьоро',
+    'Ні бадьоро, ні сонно',
+    'Є деякі ознаки сонливості',
+    'Сонно, але не доводиться докладати зусиль, щоб не заснути',
+    'Сонно, доводиться докладати зусиль, щоб не заснути',
+    'Дуже сонно, великі зусилля, щоб не заснути, боротьба зі сном',
 ]
+
+# Questions after the last flight of a session (decided 13 Dec 2026): the session as a whole,
+# the hardest kind of event, discomfort and a free comment.
+SESSION_SCALES = [
+    ('session_stress', 'Стрес за всю сесію', 'Наскільки стресовою була сесія загалом?',
+     'Зовсім ні', 'Надзвичайно'),
+    ('session_effort', 'Зусилля за всю сесію', 'Наскільки виснажливою була сесія загалом?',
+     'Зовсім ні', 'Надзвичайно'),
+]
+HARDEST = ('hardest_event', 'Що заважало найбільше?', [
+    ('D8', 'Тривога зв\'язку'),
+    ('D1', 'Попередження про низький заряд'),
+    ('D9', 'Перешкоди відео'),
+    ('D2', 'Запит висоти від диспетчера'),
+    ('D4', 'Команда утримувати позицію'),
+    ('D5', 'Закриті ворота'),
+    ('D6', 'Ціль (рожева куля)'),
+    ('wind', 'Вітер'),
+    ('course', 'Самі ворота, комора та провулок'),
+    ('none', 'Нічого з переліченого'),
+])
+DISCOMFORT = ('discomfort', 'Чи відчували ви під час сесії щось із цього?', [
+    ('eyes', 'Втома очей'),
+    ('dizziness', 'Запаморочення або нудота'),
+    ('headache', 'Головний біль'),
+    ('hands', 'Напруга в руках'),
+    ('none', 'Нічого з переліченого'),
+])
+COMMENT = ('comment', 'Коментар (за бажанням): що було незрозуміло, що варто змінити?')
 
 
 def tlx_raw(values):
@@ -145,6 +205,27 @@ class Participant:
         self.plan = make_plan(self.id, profile)
         self.plan['consent'] = consent
         self.plan_path.write_text(json.dumps(self.plan, indent=2))
+        self.give_consent(consent)
+
+    # -- consent to the recording: needed before a free flight too, so it has its own file
+    @property
+    def consent(self):
+        path = self.dir / 'consent.json'
+        if path.exists():
+            return json.loads(path.read_text())
+        return (self.plan or {}).get('consent')
+
+    def give_consent(self, consent):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / 'consent.json').write_text(json.dumps(consent, indent=2))
+
+    @property
+    def rest_s(self):
+        return PROFILES[self.plan['profile']].get('rest_s', 120)
+
+    def free_flight(self):
+        """A free flight: no task, no events; flight number 0, on the easy course A."""
+        return PlannedFlight(0, 0, 'free', None, 'easy', 'a', random.SystemRandom().randrange(100_000))
 
     @property
     def flights(self):
@@ -223,6 +304,7 @@ class Participant:
                         'distraction_response_mean_s', 'false_responses', 'consequences', 'wind_direction_rad'):
                 row[key] = summary.get(key)
             row['stress'] = ratings['stress']
+            row['valence'], row['arousal'] = ratings.get('valence'), ratings.get('arousal')
             for key, *_ in TLX:
                 row[f'tlx_{key}'] = ratings['tlx'][key]
             row['tlx_raw'] = ratings['tlx_raw']
@@ -236,5 +318,13 @@ class Participant:
 
 
 def participants(root):
+    """Users with a plan or a consent to recording (free flights only)."""
     root = Path(root)
-    return sorted(p.name for p in root.iterdir() if (p / 'plan.json').exists()) if root.exists() else []
+    return sorted(p.name for p in root.iterdir()
+                  if (p / 'plan.json').exists() or (p / 'consent.json').exists()) if root.exists() else []
+
+
+def clean_name(text):
+    """A username as a folder name: letters (any alphabet), digits, hyphen and underscore."""
+    name = ''.join(c if c.isalnum() or c in '-_' else '_' for c in text.strip())
+    return name.strip('_')

@@ -1,12 +1,17 @@
-"""Session window: participant plan, sleepiness rating, rest recording, flights and ratings.
+"""Session window: username, free flight or recorded session, ratings and the report.
 
     experiment/.venv/bin/python experiment/session/app.py
 
-For every flight the window starts PX4 and Gazebo on the flight's world (without the Gazebo
-window), runs the pilot console (fly.py) in session mode, and asks the stress and NASA-TLX
-ratings when the pilot window closes. While the pilot rates, the next world is already starting.
-Everything goes to recordings/<participant>/ (see protocol.py); session_<n>.jsonl keeps the
-times of the rest, flights and ratings on the host clock, the same clock as the flight logs.
+A user enters a name and chooses a free flight (no task, no events, to learn the controls) or the
+recorded session of the plan (drills, practice flights, measured flights). Both are recorded:
+webcam video and flight data. For every flight the window starts PX4 and Gazebo on the flight's
+world (without the Gazebo window), runs the pilot console (fly.py) in session mode, and asks the
+ratings when the pilot window closes (stress, valence, arousal, NASA-TLX; none after a drill or
+a free flight). After the last flight of a session come a short questionnaire and the sleepiness
+rating; then the recording can be processed (signals from the video) and shown as a report page.
+Everything goes to recordings/<user>/ (see protocol.py); session_<n>.jsonl keeps the times of the
+rest, flights and ratings on the host clock, the same clock as the flight logs. The window and the
+questionnaires are in Ukrainian, the pilot window and the radio in English.
 """
 import json
 import os
@@ -20,7 +25,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
-    QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPushButton, QRadioButton,
+    QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
     QScrollArea, QSlider, QStackedWidget, QStyle, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -33,6 +38,7 @@ from session.webcam import HEIGHT, WIDTH, Webcam, cameras, check_frame, default_
 from sim import course  # noqa: E402
 
 RECORDINGS = EXPERIMENT.parent / 'recordings'
+RESEARCH_PYTHON = EXPERIMENT.parent / 'research' / '.venv' / 'bin' / 'python'    # extraction and report
 POLL_MS = 500
 
 ACCENT = '#ff961e'
@@ -55,6 +61,8 @@ QPushButton#kss {{ text-align: left; padding: 11px 16px; }}
 QPushButton#kss:checked {{ background: {ACCENT}; color: #14110c; }}
 QComboBox {{ background: #1b1f26; border: 1px solid #323844; border-radius: 8px; padding: 7px 10px; min-width: 140px; }}
 QComboBox QAbstractItemView {{ background: #1b1f26; selection-background-color: #2d333e; }}
+QPlainTextEdit {{ background: #1b1f26; border: 1px solid #323844; border-radius: 8px; padding: 6px; }}
+QPushButton#choice {{ text-align: left; padding: 16px 20px; font-size: 16px; }}
 QCheckBox::indicator, QRadioButton::indicator {{ width: 18px; height: 18px; }}
 QTableWidget {{ background: #1b1f26; border: 1px solid #262b34; border-radius: 10px; gridline-color: #262b34; }}
 QHeaderView::section {{ background: #1b1f26; color: #8a919b; border: none; border-bottom: 1px solid #262b34; padding: 6px; }}
@@ -107,14 +115,25 @@ class ClickSlider(QSlider):
     """A click anywhere on the groove puts the handle there. No handle is drawn until the first
     click, so an unanswered scale does not suggest a middle value."""
 
-    def __init__(self):
+    def __init__(self, lowest=0, highest=100, step=5):
         super().__init__(Qt.Horizontal)
-        self.setRange(0, 20)                 # 0 to 100 in steps of 5, the NASA-TLX scale
-        self.setValue(10)
+        self.step = step                     # default: 0 to 100 in steps of 5, the NASA-TLX scale
+        self.setRange(lowest // step, highest // step)
+        self.reset()
         self.touched = False
         self.setProperty('touched', False)
         self.setCursor(Qt.PointingHandCursor)
         self.on_touch = []                   # callbacks after every touch
+
+    def reset(self):
+        """Back to unanswered: no handle, the value in the middle until the first click."""
+        self.blockSignals(True)
+        self.setValue((self.minimum() + self.maximum()) // 2)
+        self.blockSignals(False)
+        self.touched = False
+        self.setProperty('touched', False)
+        self.style().unpolish(self)
+        self.style().polish(self)
 
     def _touch(self):
         if not self.touched:
@@ -139,7 +158,7 @@ class ClickSlider(QSlider):
 
 
 class RatingRow(QWidget):
-    def __init__(self, key, title, question, low, high):
+    def __init__(self, key, title, question, low, high, lowest=0, highest=100, step=5):
         super().__init__()
         self.key = key
         lay = QGridLayout(self)
@@ -149,7 +168,7 @@ class RatingRow(QWidget):
         self.value = label('', 'status')
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.value.setMinimumWidth(48)
-        self.slider = ClickSlider()
+        self.slider = ClickSlider(lowest, highest, step)
         self.slider.valueChanged.connect(self._show)
         self.slider.on_touch.append(self._show)
         lay.addWidget(head, 0, 0, 1, 3)
@@ -164,7 +183,11 @@ class RatingRow(QWidget):
             self.value.setText(str(self.get()))
 
     def get(self):
-        return self.slider.value() * 5
+        return self.slider.value() * self.slider.step
+
+    def reset(self):
+        self.slider.reset()
+        self.value.setText('')
 
 
 # ---------------------------------------------------------------- rest screen
@@ -189,41 +212,48 @@ class RestView(QWidget):
         p.setFont(QFont('Helvetica Neue', 15))
         m, s = divmod(max(0, int(round(self.remaining))), 60)
         p.drawText(QRectF(0, h - 120, w, 30), Qt.AlignCenter,
-                   f'Sit still, relax and look at the cross. Breathe normally.   {m}:{s:02d}')
+                   f'Сидіть спокійно, розслабтеся і дивіться на хрестик. Дихайте як звичайно.   {m}:{s:02d}')
 
 
 # ---------------------------------------------------------------- main window
 
-TASK = ('<b>Task.</b> Take off and fly through gates 1 to 12 in order. Gate 4 stands inside a barn: fly in '
-        'through one door and out through the other. Pass the slalom poles on alternating sides. Gate 9 stands '
-        'in an alley between two sheds. Then deliver the load: land on the yellow DROP pad in the farm yard, wait '
-        'until DELIVERED shows (3 s), take off and land on the H pad. Answer the radio and the alarms.<br><br>')
+TASK = ('<b>Завдання.</b> Злетіть і пролетіть крізь ворота 1–12 по порядку. Ворота 4 стоять усередині комори: '
+        'влетіть в одні двері й вилетіть в інші. Стовпчики слалому оминайте по черзі з різних боків. Ворота 9 '
+        'стоять у провулку між двома сараями. Потім доставте вантаж: сядьте на жовтий майданчик DROP на подвір\'ї '
+        'ферми, дочекайтеся напису DELIVERED (3 с), злетіть і сядьте на майданчик H. Відповідайте на радіо та '
+        'тривоги.<br><br>')
 DRILL_TASKS = {
-    1: ('<b>Drill 1: flying.</b> Take off, fly through gates 1 to 3, turn back and land on the H pad. '
-        'Nothing else happens in this drill.<br><br>'),
-    2: ('<b>Drill 2: alarms.</b> Keep flying the gates. Three kinds of alarm appear: the link alarm (top right, '
-        'beeping), video interference and the low battery warning. All three are answered with the acknowledge '
-        'button. The first alarms come with a hint on the screen, the later ones without. An alarm that is not '
-        'answered costs you the picture or the control for a few seconds. When the drill is complete, land.<br><br>'),
-    3: ('<b>Drill 3: radio.</b> Keep flying the gates. Control calls you: report your altitude band (the altitude '
-        'is shown top left), hold position (let go of the sticks until Control says resume), and skip a closed '
-        'gate (fly around it). The first calls come with a hint. When the drill is complete, land.<br><br>'),
-    4: ('<b>Drill 4: targets.</b> Keep flying the gates. A pink ball appears ahead for a few seconds: mark it '
-        'with the target button while you can see it. When the drill is complete, land.<br><br>'),
+    1: ('<b>Вправа 1: керування.</b> Злетіть, пролетіть крізь ворота 1–3, розверніться і сядьте на майданчик H. '
+        'Більше в цій вправі нічого не відбувається.<br><br>'),
+    2: ('<b>Вправа 2: тривоги.</b> Летіть крізь ворота. З\'являються три види тривог: тривога зв\'язку (праворуч '
+        'угорі, зі звуком), перешкоди відео і попередження про низький заряд. На всі три відповідають кнопкою '
+        'підтвердження. Перші тривоги мають підказку на екрані, наступні йдуть без неї. Тривога без відповіді '
+        'на кілька секунд забирає зображення або керування. Коли вправу завершено, сідайте.<br><br>'),
+    3: ('<b>Вправа 3: радіо.</b> Летіть крізь ворота. Диспетчер викликає вас: повідомити діапазон висоти '
+        '(висота показана ліворуч угорі), утримувати позицію (відпустіть стіки, доки диспетчер не скаже resume) '
+        'і пропустити закриті ворота (облетіть їх). Перші виклики мають підказку. Коли вправу завершено, '
+        'сідайте.<br><br>'),
+    4: ('<b>Вправа 4: цілі.</b> Летіть крізь ворота. Попереду на кілька секунд з\'являється рожева куля: '
+        'позначте її кнопкою цілі, поки бачите. Коли вправу завершено, сідайте.<br><br>'),
 }
-CONTROLS = ('<b>Gamepad.</b> Left stick climb and turn · right stick fly · Menu take off · View land · '
-            'RB (or A) acknowledge · LB (or B) mark target · D-pad down, right, up altitude band below 3 m, '
-            '3 to 5 m, above 5 m · Y first-person or chase view<br><br>'
-            '<b>Keys.</b> T take off · L land · arrows fly · W, S climb · A, D turn · Space acknowledge · '
-            'F mark target · 1, 2, 3 altitude band · V view<br><br>'
-            'The window closes by itself after landing. After a crash, X twice (keyboard: R twice) restarts the '
-            'flight from the start pad. Esc twice ends a flight early.')
+FREE_TASK = ('<b>Вільний політ.</b> Літайте як завгодно: без завдання, без радіо і без тривог. Спробуйте ворота, '
+             'комору і провулок, якщо хочете. Політ записується, як і інші, і закінчується через 3 с після '
+             'посадки.<br><br>')
+CONTROLS = ('<b>Геймпад.</b> Лівий стік: висота і поворот · правий стік: рух · Menu: зліт · View: посадка · '
+            'RB (або A): підтвердити · LB (або B): позначити ціль · хрестовина вниз, праворуч, угору: висота '
+            'нижче 3 м, 3–5 м, вище 5 м · Y: вигляд із дрона або ззаду<br><br>'
+            '<b>Клавіатура.</b> T зліт · L посадка · стрілки: рух · W, S: висота · A, D: поворот · '
+            'пробіл: підтвердити · F: позначити ціль · 1, 2, 3: діапазон висоти · V: вигляд · Enter: на весь '
+            'екран<br><br>'
+            'Вікно пілота закривається саме після посадки. Після аварії X двічі (на клавіатурі R двічі) починає '
+            'політ знову зі старту. Esc двічі завершує політ достроково.')
+PHASE_NAMES = {'drill': 'вправа', 'practice': 'тренувальний', 'measured': 'вимірюваний', 'free': 'вільний'}
 
 
 class SessionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle('Flight session')
+        self.setWindowTitle('Сесія польотів')
         self.resize(980, 860)
         self.participant = None
         self.session = None
@@ -235,13 +265,17 @@ class SessionWindow(QMainWindow):
         self.sim_flight = None           # flight number the running simulator was started for
         self.rest_end = None
         self.rating_shown = None
+        self.free = False                # a free flight is running (outside the plan)
+        self._users_listed = False
+        self.post = None                 # extraction or report process after a recording
+        self.post_steps = []
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
         self.pages = {}
         self.cam = None
         self.check = None
-        for name in ('home', 'camera', 'kss', 'rest', 'flight', 'rating', 'result', 'done'):
+        for name in ('home', 'camera', 'kss', 'rest', 'flight', 'rating', 'result', 'questions', 'done'):
             builder = getattr(self, f'_build_{name}')
             self.pages[name] = builder()
             self.stack.addWidget(self.pages[name])
@@ -258,23 +292,30 @@ class SessionWindow(QMainWindow):
     # ------------------------------------------------------------ home
     def _build_home(self):
         w, lay = page()
-        lay.addWidget(label('Flight session', 'title'))
-        lay.addWidget(label('UAV operator experiment: training drills and practice flights, then measured flights '
-                            'in triplets with ratings after every flight.', 'subtitle', wrap=True))
+        lay.addWidget(label('Сесія польотів', 'title'))
+        lay.addWidget(label('Дослід з оператором БПЛА. Введіть ім\'я користувача і виберіть: вільний політ або '
+                            'записана сесія. Записуються обидва варіанти.', 'subtitle', wrap=True))
         c, cl = card()
         row = QHBoxLayout()
-        row.addWidget(label('Participant'))
+        row.addWidget(label('Ім\'я користувача'))
         self.who = QComboBox()
         self.who.setEditable(True)
-        self.who.currentTextChanged.connect(self._refresh_home)
+        self.who.setMinimumWidth(260)
+        self.who.lineEdit().setPlaceholderText('наприклад viktor')
+        self.who.editTextChanged.connect(lambda _: self._refresh_home())
         row.addWidget(self.who)
         row.addStretch(1)
         cl.addLayout(row)
+        self.who_note = label('', 'dim', wrap=True)
+        cl.addWidget(self.who_note)
+        self.consent = QCheckBox('Я прочитав(ла) інформаційний лист і погоджуюся на запис '
+                                 '(відео з вебкамери без звуку, зберігається лише на цьому комп\'ютері)')
+        self.consent.stateChanged.connect(lambda _: self._update_buttons())
+        cl.addWidget(self.consent)
         self.new_box = QWidget()
         nl = QVBoxLayout(self.new_box)
         nl.setContentsMargins(0, 4, 0, 0)
-        nl.addWidget(label('New participant: choose the plan and confirm consent. The flight order is drawn once.',
-                           'dim', wrap=True))
+        nl.addWidget(label('План записаної сесії (порядок польотів розігрується один раз):', 'dim', wrap=True))
         self.profile = QButtonGroup(self)
         for i, (key, prof) in enumerate(protocol.PROFILES.items()):
             r = QRadioButton(prof['label'])
@@ -282,108 +323,154 @@ class SessionWindow(QMainWindow):
             r.setChecked(i == 0)
             self.profile.addButton(r)
             nl.addWidget(r)
-        self.consent = QCheckBox('The participant has read the information sheet and signed the consent form '
-                                 '(silent webcam video, kept on this computer only)')
-        nl.addWidget(self.consent)
-        self.create = button('Create plan', primary=True)
-        self.create.clicked.connect(self._create)
-        nl.addWidget(self.create, alignment=Qt.AlignLeft)
         cl.addWidget(self.new_box)
         lay.addWidget(c)
 
+        row = QHBoxLayout()
+        self.free_btn = button('Вільний політ\nбез завдань і відволікань, щоб навчитися керувати')
+        self.free_btn.setObjectName('choice')
+        self.free_btn.clicked.connect(self._start_free)
+        row.addWidget(self.free_btn, 1)
+        self.start = button('Записана сесія', primary=True)
+        self.start.setObjectName('primary')
+        self.start.setStyleSheet('text-align: left; padding: 16px 20px; font-size: 16px;')
+        self.start.clicked.connect(self._start_session)
+        row.addWidget(self.start, 1)
+        lay.addLayout(row)
+
         self.table = QTableWidget(0, 8)
-        self.table.setHorizontalHeaderLabels(['Flight', 'Session', 'Phase', 'Course', 'Level',
-                                              'Gates', 'Time, s', 'Stress'])
+        self.table.setHorizontalHeaderLabels(['Політ', 'Сесія', 'Етап', 'Траса', 'Рівень',
+                                              'Ворота', 'Час, с', 'Стрес'])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         lay.addWidget(self.table, 1)
-        lay.addWidget(label('The level of a flight is shown only after it is flown.', 'dim'))
         row = QHBoxLayout()
         self.plan_info = label('', 'dim')
         row.addWidget(self.plan_info)
         row.addStretch(1)
-        self.start = button('Start session', primary=True)
-        self.start.clicked.connect(self._start_session)
-        row.addWidget(self.start)
+        self.report_btn = button('Відкрити звіт про записи')
+        self.report_btn.clicked.connect(lambda: self._process(extract=False))
+        row.addWidget(self.report_btn)
+        self.process_btn = button('Обробити записи і відкрити звіт')
+        self.process_btn.clicked.connect(lambda: self._process(extract=True))
+        row.addWidget(self.process_btn)
         lay.addLayout(row)
+        self.post_status = label('', 'status', wrap=True)
+        lay.addWidget(self.post_status)
         return w
 
-    def _refresh_home(self):
-        if self.who.count() == 0:
-            self.who.blockSignals(True)
-            self.who.addItems(protocol.participants(RECORDINGS) or ['P00'])
-            self.who.blockSignals(False)
-        current = self.who.currentText().strip()
-        self.participant = protocol.Participant(RECORDINGS, current) if current else None
-        has_plan = bool(self.participant and self.participant.plan)
-        self.new_box.setVisible(bool(current) and not has_plan)
-        self.table.setRowCount(0)
-        self.start.setEnabled(False)
-        self.plan_info.setText('')
-        if not has_plan:
-            return
-        p = self.participant
-        flights = p.flights
-        self.table.setRowCount(len(flights))
-        for r, f in enumerate(flights):
-            folder = p.result(f.flight)
-            summary, ratings = {}, {}
-            if folder:
-                if (folder / 'summary.json').exists():
-                    summary = json.loads((folder / 'summary.json').read_text())
-                if (folder / 'ratings.json').exists():
-                    ratings = json.loads((folder / 'ratings.json').read_text())
-            cells = [str(f.flight), str(f.session), f.title, f.course.upper(),
-                     f.level if folder or f.phase == 'drill' else '·',
-                     f'{summary.get("gates_passed", "")}' if folder else '',
-                     f'{summary["flight_time_s"]:.0f}' if summary.get('flight_time_s') else '',
-                     str(ratings.get('stress', ''))]
-            for c, text in enumerate(cells):
-                item = QTableWidgetItem(text)
-                item.setTextAlignment(Qt.AlignCenter)
-                if folder:
-                    item.setForeground(QColor('#8a919b'))
-                self.table.setItem(r, c, item)
-        nxt = p.next_flight()
-        done = sum(p.done(f.flight) for f in flights)
-        self.plan_info.setText(f'{done} of {len(flights)} flights done · plan drawn {p.plan["created"][:10]}')
-        if nxt:
-            self.start.setText(f'Start session {nxt.session} of {p.plan["sessions"]}')
-            self.start.setEnabled(True)
-        else:
-            self.start.setText('All sessions done')
+    def _name(self):
+        return protocol.clean_name(self.who.currentText())
 
-    def _create(self):
-        if not self.consent.isChecked():
-            QMessageBox.warning(self, 'Consent', 'Consent must be confirmed before the plan is created.')
-            return
-        profile = self.profile.checkedButton().property('profile')
-        name = self.who.currentText().strip()
-        self.participant = protocol.Participant(RECORDINGS, name)
-        self.participant.create(profile, {'confirmed': True,
-                                          'time': time.strftime('%Y-%m-%dT%H:%M:%S')})
-        if self.who.findText(name) < 0:
-            self.who.addItem(name)
-        self._refresh_home()
+    def _refresh_home(self):
+        if not self._users_listed:                   # once: the known users, with an empty field
+            self._users_listed = True
+            self.who.blockSignals(True)
+            self.who.addItems(protocol.participants(RECORDINGS))
+            self.who.setCurrentIndex(-1)
+            self.who.blockSignals(False)
+        name = self._name()
+        self.participant = protocol.Participant(RECORDINGS, name) if name else None
+        p = self.participant
+        has_plan = bool(p and p.plan)
+        known = bool(p and p.consent)
+        typed = self.who.currentText().strip()
+        self.who_note.setText(f'Папка записів: {name}' if name and name != typed else
+                              ('' if name else 'Введіть ім\'я: воно стане назвою папки із записами.'))
+        self.consent.setVisible(bool(name) and not known)
+        self.new_box.setVisible(bool(name) and not has_plan)
+        self.table.setRowCount(0)
+        self.plan_info.setText('')
+        if has_plan:
+            flights = p.flights
+            self.table.setRowCount(len(flights))
+            for r, f in enumerate(flights):
+                folder = p.result(f.flight)
+                summary, ratings = {}, {}
+                if folder:
+                    if (folder / 'summary.json').exists():
+                        summary = json.loads((folder / 'summary.json').read_text())
+                    if (folder / 'ratings.json').exists():
+                        ratings = json.loads((folder / 'ratings.json').read_text())
+                cells = [str(f.flight), str(f.session), f.title, f.course.upper(),
+                         protocol.LEVEL_NAMES[f.level] if folder or f.phase == 'drill' else '·',
+                         f'{summary.get("gates_passed", "")}' if folder else '',
+                         f'{summary["flight_time_s"]:.0f}' if summary.get('flight_time_s') else '',
+                         str(ratings.get('stress', ''))]
+                for c, text in enumerate(cells):
+                    item = QTableWidgetItem(text)
+                    item.setTextAlignment(Qt.AlignCenter)
+                    if folder:
+                        item.setForeground(QColor('#8a919b'))
+                    self.table.setItem(r, c, item)
+            done = sum(p.done(f.flight) for f in flights)
+            self.plan_info.setText(f'Виконано {done} із {len(flights)} польотів · план від {p.plan["created"][:10]}. '
+                                   'Рівень польоту видно лише після нього.')
+        self._update_buttons()
+
+    def _update_buttons(self):
+        p = self.participant
+        ready = bool(p) and bool(p.consent or self.consent.isChecked()) and self.post is None
+        self.free_btn.setEnabled(ready)
+        nxt = p.next_flight() if p and p.plan else None
+        if p and p.plan and nxt is None:
+            self.start.setText('Записана сесія\nусі сесії плану виконано')
+            self.start.setEnabled(False)
+        else:
+            which = f'сесія {nxt.session} із {p.plan["sessions"]}' if nxt else 'вправи, тренування і вимірювані польоти'
+            self.start.setText(f'Записана сесія\n{which}')
+            self.start.setEnabled(ready)
+        has_video = bool(p) and p.dir.exists() and any(p.dir.glob('session_*.mkv'))
+        self.report_btn.setEnabled(has_video and self.post is None)
+        self.process_btn.setEnabled(has_video and self.post is None)
+
+    def _ensure_user(self):
+        """The folder and the consent of the user named on the home page; False if something is missing."""
+        p = self.participant
+        if p is None:
+            return False
+        if not p.consent:
+            if not self.consent.isChecked():
+                return False
+            p.give_consent({'confirmed': True, 'time': time.strftime('%Y-%m-%dT%H:%M:%S')})
+        if self.who.findText(p.id) < 0:
+            self.who.addItem(p.id)
+        return True
 
     # ------------------------------------------------------------ session flow
     def _start_session(self):
+        if not self._ensure_user():
+            return
         p = self.participant
+        if not p.plan:
+            p.create(self.profile.checkedButton().property('profile'), p.consent)
+        self.free = False
         self.session = p.next_session()
-        p.log(self.session, 'session_start', participant=p.id)
-        open_qgc()
+        p.log(self.session, 'session_start', participant=p.id, profile=p.plan['profile'])
         self.current = p.next_flight(self.session)
         self._start_sim(self.current)            # warms up during the camera check, KSS and rest
+        self._show_camera()
+
+    def _start_free(self):
+        """A free flight: camera check, then the flight at once; no plan, no ratings."""
+        if not self._ensure_user():
+            return
+        p = self.participant
+        self.free = True
+        self.session = 'free'
+        self.current = p.free_flight()
+        p.log(self.session, 'session_start', participant=p.id, profile='free')
+        self._start_sim(self.current)
         self._show_camera()
 
     # ------------------------------------------------------------ camera check
     def _build_camera(self):
         w, lay = page()
-        lay.addWidget(label('Camera check', 'title'))
-        lay.addWidget(label('The whole session is recorded as silent, lossless video on this computer. '
-                            'Sit as you will sit when flying.', 'subtitle', wrap=True))
+        lay.addWidget(label('Перевірка камери', 'title'))
+        lay.addWidget(label('Уся сесія записується на цей комп\'ютер як відео без звуку і без втрат якості. '
+                            'Сядьте так, як сидітимете під час польоту.', 'subtitle', wrap=True))
         row = QHBoxLayout()
         self.preview = QLabel()
         self.preview.setFixedSize(WIDTH, HEIGHT)
@@ -391,7 +478,7 @@ class SessionWindow(QMainWindow):
         self.preview.setAlignment(Qt.AlignCenter)
         row.addWidget(self.preview)
         side = QVBoxLayout()
-        side.addWidget(label('Camera'))
+        side.addWidget(label('Камера'))
         self.cam_pick = QComboBox()
         self.cam_pick.currentIndexChanged.connect(self._open_camera)
         side.addWidget(self.cam_pick)
@@ -401,16 +488,15 @@ class SessionWindow(QMainWindow):
         side.addStretch(1)
         row.addLayout(side, 1)
         lay.addLayout(row)
-        lay.addWidget(label('Good: the face is in the middle, about a third of the picture wide, evenly lit '
-                            'from the front, no window or lamp behind. Keep the light the same for the whole '
-                            'session.', 'dim', wrap=True))
+        lay.addWidget(label('Добре: обличчя посередині, завширшки близько третини кадру, рівно освітлене спереду, '
+                            'позаду немає вікна чи лампи. Не змінюйте освітлення до кінця сесії.', 'dim', wrap=True))
         lay.addStretch(1)
         buttons = QHBoxLayout()
-        skip = button('Continue without video')
+        skip = button('Далі без відео')
         skip.clicked.connect(lambda: self._camera_done(False))
         buttons.addWidget(skip)
         buttons.addStretch(1)
-        self.cam_next = button('Continue', primary=True)
+        self.cam_next = button('Далі', primary=True)
         self.cam_next.clicked.connect(lambda: self._camera_done(True))
         buttons.addWidget(self.cam_next)
         lay.addLayout(buttons)
@@ -435,8 +521,8 @@ class SessionWindow(QMainWindow):
         self.check, self._check_at = None, 0.0
         if not self.cam.open():
             self.cam = None
-            self.preview.setText('No picture from this camera.\nAllow camera access for the app that started\n'
-                                 'this window (System Settings, Privacy & Security, Camera).')
+            self.preview.setText('Немає зображення з цієї камери.\nДозвольте доступ до камери програмі, яка\n'
+                                 'запустила це вікно (System Settings, Privacy & Security, Camera).')
         self.cam_next.setEnabled(self.cam is not None)
 
     def _preview(self):
@@ -455,15 +541,16 @@ class SessionWindow(QMainWindow):
             cv2.rectangle(frame, (x, y), (x + w, y + h), (30, 150, 255), 2)
         image = QImage(frame.data, WIDTH, HEIGHT, 3 * WIDTH, QImage.Format_BGR888)
         self.preview.setPixmap(QPixmap.fromImage(image))
-        lines = [f'{self.cam.rate:.0f} frames/s']
+        lines = [f'{self.cam.rate:.0f} кадрів/с']
         if c is None:
-            lines.append('<span style="color:#ff6b5e">No face found</span>')
+            lines.append('<span style="color:#ff6b5e">Обличчя не знайдено</span>')
         else:
-            size = 'good' if 120 <= c['width'] <= 330 else ('too small, move closer' if c['width'] < 120
-                                                             else 'too large, move back')
-            light = 'good' if 70 <= c['brightness'] <= 190 else ('too dark' if c['brightness'] < 70
-                                                                 else 'too bright')
-            lines += [f'Face width {c["width"]} px: {size}', f'Face brightness {c["brightness"]:.0f}: {light}']
+            size = 'добре' if 120 <= c['width'] <= 330 else ('замале, сядьте ближче' if c['width'] < 120
+                                                              else 'завелике, відсуньтеся')
+            light = 'добре' if 70 <= c['brightness'] <= 190 else ('затемно' if c['brightness'] < 70
+                                                                  else 'занадто яскраво')
+            lines += [f'Ширина обличчя {c["width"]} px: {size}',
+                      f'Яскравість обличчя {c["brightness"]:.0f}: {light}']
         self.check_text.setText('<br>'.join(lines))
 
     def _camera_done(self, with_video):
@@ -477,11 +564,15 @@ class SessionWindow(QMainWindow):
             self.cam.close()
             self.cam = None
         self.participant.log(self.session, 'camera_check', **info)
+        if self.free:                       # no sleepiness rating and no rest before a free flight
+            self._start_video()
+            self._show_flight()
+            return
         self._ask_kss('start')
 
     def _ask_kss(self, when):
         self.kss_when = when
-        self.kss_title.setText('Before the flights' if when == 'start' else 'After the flights')
+        self.kss_title.setText('Перед польотами' if when == 'start' else 'Після польотів')
         for b in self.kss_buttons.buttons():
             b.setChecked(False)
         self.kss_next.setEnabled(False)
@@ -491,7 +582,7 @@ class SessionWindow(QMainWindow):
         w, lay = page()
         self.kss_title = label('', 'title')
         lay.addWidget(self.kss_title)
-        lay.addWidget(label('How sleepy have you felt during the last 5 minutes?', 'subtitle'))
+        lay.addWidget(label(protocol.KSS_QUESTION, 'subtitle'))
         self.kss_buttons = QButtonGroup(self)
         for i, text in enumerate(protocol.KSS, start=1):
             b = QPushButton(f'{i}    {text}')
@@ -502,7 +593,7 @@ class SessionWindow(QMainWindow):
             lay.addWidget(b)
         self.kss_buttons.idClicked.connect(lambda _: self.kss_next.setEnabled(True))
         lay.addStretch(1)
-        self.kss_next = button('Continue', primary=True)
+        self.kss_next = button('Далі', primary=True)
         self.kss_next.clicked.connect(self._kss_done)
         lay.addWidget(self.kss_next, alignment=Qt.AlignRight)
         return w
@@ -516,17 +607,18 @@ class SessionWindow(QMainWindow):
             self._stop_video()
             self.participant.log(self.session, 'session_end')
             self.participant.write_table()
-            self.show_page('done')
+            self._show_done()
 
     def _build_rest(self):
         self.rest_view = RestView()
         return self.rest_view
 
     def _start_rest(self):
-        self.rest_end = time.time() + protocol.REST_S
-        self.rest_view.remaining = protocol.REST_S
+        rest = self.participant.rest_s
+        self.rest_end = time.time() + rest
+        self.rest_view.remaining = rest
         self._start_video()
-        self.participant.log(self.session, 'rest_start', duration_s=protocol.REST_S)
+        self.participant.log(self.session, 'rest_start', duration_s=rest)
         self.show_page('rest')
         self.showFullScreen()
 
@@ -569,11 +661,11 @@ class SessionWindow(QMainWindow):
         lay.addWidget(self.flight_status)
         lay.addStretch(1)
         row = QHBoxLayout()
-        self.repeat_btn = button('Restart simulator')
+        self.repeat_btn = button('Перезапустити симулятор')
         self.repeat_btn.clicked.connect(lambda: self._start_sim(self.current))
         row.addWidget(self.repeat_btn)
         row.addStretch(1)
-        self.fly_btn = button('Start flight', primary=True)
+        self.fly_btn = button('Почати політ', primary=True)
         self.fly_btn.clicked.connect(self._launch_flight)
         row.addWidget(self.fly_btn)
         lay.addLayout(row)
@@ -581,12 +673,16 @@ class SessionWindow(QMainWindow):
 
     def _show_flight(self):
         p, f = self.participant, self.current
-        total = len(p.flights)
-        self.flight_title.setText(f'Flight {f.flight} of {total}')
-        phase = {'drill': f'training · {f.title}', 'practice': f'training · practice flight {f.stage} of 4',
-                 'measured': f'measured flight · triplet {f.triplet}'}[f.phase]
-        self.flight_sub.setText(f'Session {f.session} · {phase} · course {f.course.upper()}')
-        self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS)
+        if self.free:
+            self.flight_title.setText('Вільний політ')
+            self.flight_sub.setText(f'Траса {f.course.upper()}, без вітру')
+            self.task_text.setText(FREE_TASK + CONTROLS)
+        else:
+            self.flight_title.setText(f'Політ {f.flight} із {len(p.flights)}')
+            phase = {'drill': f'навчання · {f.title}', 'practice': f'навчання · {f.title} із 4',
+                     'measured': f'вимірюваний політ · {f.title}'}[f.phase]
+            self.flight_sub.setText(f'Сесія {f.session} · {phase} · траса {f.course.upper()}')
+            self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS)
         if self.sim_flight != f.flight:
             self._start_sim(f)
         self.show_page('flight')
@@ -599,19 +695,19 @@ class SessionWindow(QMainWindow):
 
     def _update_flight_status(self):
         if self.fly is not None:
-            self.flight_status.setText('Flying. The pilot window is open.')
+            self.flight_status.setText('Триває політ. Вікно пілота відкрите.')
             self.fly_btn.setEnabled(False)
             self.repeat_btn.setEnabled(False)
             return
         status = self.sim.status()
         text = {
-            'off': 'The simulator is off.',
-            'starting': f'Starting the simulator ({time.time() - (self.sim.started or time.time()):.0f} s, '
-                        'usually about 25 s) ...',
-            'no_gcs': 'PX4 waits for QGroundControl. Open QGroundControl (it connects by itself).',
-            'ready': 'Ready.' + (f'   Camera recording, {self.cam.rate:.0f} frames/s.'
-                                 if self.cam is not None and self.cam.recording else ''),
-            'failed': f'The simulator stopped. See {self.sim.log_path.name} and press Restart simulator.',
+            'off': 'Симулятор вимкнено.',
+            'starting': f'Запуск симулятора ({time.time() - (self.sim.started or time.time()):.0f} с, '
+                        'зазвичай близько 25 с; після зміни траси до 50 с) ...',
+            'no_gcs': 'PX4 чекає на QGroundControl. Він відкриється сам.',
+            'ready': 'Готово.' + (f'   Камера записує, {self.cam.rate:.0f} кадрів/с.'
+                                  if self.cam is not None and self.cam.recording else ''),
+            'failed': f'Симулятор зупинився. Див. {self.sim.log_path.name} і натисніть «Перезапустити симулятор».',
         }[status]
         if status == 'no_gcs' and not qgc_running():
             open_qgc()
@@ -654,9 +750,9 @@ class SessionWindow(QMainWindow):
         self.sim_flight = None
         if summary is None:
             self._void('the pilot console stopped with an error (see fly.log)')
-            QMessageBox.warning(self, 'Flight not recorded',
-                                'The pilot console stopped without saving a result. The attempt is marked void; '
-                                'the simulator restarts for the same flight.')
+            QMessageBox.warning(self, 'Політ не записано',
+                                'Вікно пілота закрилося без результату. Спробу позначено як недійсну; '
+                                'симулятор запускається знову для того самого польоту.')
             self._show_flight()
             return
         if summary.get('ended_by') == 'restart':
@@ -668,18 +764,25 @@ class SessionWindow(QMainWindow):
             return
         if summary.get('ended_by') == 'sim_error':
             self._void('the simulator physics failed (impossible speed)')
-            QMessageBox.information(self, 'Simulator error',
-                                    'The simulator physics failed during this flight (usually after a fast hit on a '
-                                    'gate). The attempt is kept as void and the flight starts again.')
+            QMessageBox.information(self, 'Помилка симулятора',
+                                    'Під час польоту зламалася фізика симулятора (зазвичай після швидкого удару '
+                                    'об ворота). Спробу збережено як недійсну, політ починається знову.')
             self._show_flight()
+            return
+        if self.free:                   # a free flight ends here: no rating, the recording is closed
+            (self.folder / 'done.json').write_text(json.dumps({'closed_at': time.time()}))
+            self._stop_video()
+            self.sim.stop()
+            p.log(self.session, 'session_end')
+            self._show_done()
             return
         if summary.get('ended_by') != 'landed' or summary.get('flight_time_s') is None:
             box = QMessageBox(self)
-            box.setWindowTitle('Flight ended early')
-            box.setText('The flight ended before landing.\n\nRepeat it if the cause was technical '
-                        '(the simulator, the window, a wrong key). Keep it if it ended in flight.')
-            repeat = box.addButton('Repeat flight', QMessageBox.AcceptRole)
-            box.addButton('Keep as flown', QMessageBox.RejectRole)
+            box.setWindowTitle('Політ завершився достроково')
+            box.setText('Політ завершився до посадки.\n\nПовторіть його, якщо причина технічна '
+                        '(симулятор, вікно, не та клавіша). Залиште, якщо він закінчився в польоті.')
+            repeat = box.addButton('Повторити політ', QMessageBox.AcceptRole)
+            box.addButton('Залишити як є', QMessageBox.RejectRole)
             box.exec()
             if box.clickedButton() is repeat:
                 self._void('repeated after an early end')
@@ -708,29 +811,30 @@ class SessionWindow(QMainWindow):
     # ------------------------------------------------------------ rating
     def _build_rating(self):
         w, lay = page()
-        lay.addWidget(label('Rate the flight you just flew', 'title'))
-        lay.addWidget(label('Click on each scale where it fits. A scale without a handle is not yet answered.',
-                            'subtitle'))
+        lay.addWidget(label('Оцініть щойно виконаний політ', 'title'))
+        lay.addWidget(label('Клацніть на кожній шкалі там, де вважаєте за потрібне. Шкала без повзунка ще не '
+                            'заповнена.', 'subtitle', wrap=True))
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
         inner.setObjectName('page')
         il = QVBoxLayout(inner)
         il.setContentsMargins(0, 0, 12, 0)
-        self.rows = [RatingRow(*protocol.STRESS)]
-        il.addWidget(self.rows[0])
+        self.rows = [RatingRow(*protocol.STRESS), RatingRow(*protocol.VALENCE), RatingRow(*protocol.AROUSAL)]
+        for r in self.rows:
+            il.addWidget(r)
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
         sep.setStyleSheet('color: #262b34;')
         il.addWidget(sep)
-        il.addWidget(label('NASA Task Load Index', 'dim'))
+        il.addWidget(label('Індекс навантаження NASA-TLX', 'dim'))
         for item in protocol.TLX:
             self.rows.append(RatingRow(*item))
             il.addWidget(self.rows[-1])
         il.addStretch(1)
         scroll.setWidget(inner)
         lay.addWidget(scroll, 1)
-        self.rate_btn = button('Save rating', primary=True)
+        self.rate_btn = button('Зберегти оцінку', primary=True)
         self.rate_btn.clicked.connect(self._save_rating)
         for r in self.rows:
             r.slider.on_touch.append(self._rating_ready)
@@ -740,14 +844,7 @@ class SessionWindow(QMainWindow):
     def _show_rating(self, summary):
         self.summary = summary
         for r in self.rows:
-            r.slider.blockSignals(True)
-            r.slider.setValue(10)
-            r.slider.blockSignals(False)
-            r.slider.touched = False
-            r.slider.setProperty('touched', False)
-            r.slider.style().unpolish(r.slider)
-            r.slider.style().polish(r.slider)
-            r.value.setText('')
+            r.reset()
         self.rate_btn.setEnabled(False)
         self.rating_shown = time.time()
         self.show_page('rating')
@@ -758,7 +855,8 @@ class SessionWindow(QMainWindow):
     def _save_rating(self):
         values = {r.key: r.get() for r in self.rows}
         tlx = {key: values[key] for key, *_ in protocol.TLX}
-        ratings = {'stress': values['stress'], 'tlx': tlx, 'tlx_raw': protocol.tlx_raw(tlx),
+        ratings = {'stress': values['stress'], 'valence': values['valence'], 'arousal': values['arousal'],
+                   'tlx': tlx, 'tlx_raw': protocol.tlx_raw(tlx),
                    'rated_at': time.time(), 'rating_time_s': round(time.time() - self.rating_shown, 1)}
         (self.folder / 'ratings.json').write_text(json.dumps(ratings, indent=2))
         self.participant.log(self.session, 'rating', flight=self.current.flight, **ratings)
@@ -777,11 +875,11 @@ class SessionWindow(QMainWindow):
         lay.addWidget(c)
         lay.addStretch(1)
         row = QHBoxLayout()
-        self.again_btn = button('Fly this drill again')
+        self.again_btn = button('Пролетіти цю вправу ще раз')
         self.again_btn.clicked.connect(self._repeat_drill)
         row.addWidget(self.again_btn)
         row.addStretch(1)
-        self.next_btn = button('Next flight', primary=True)
+        self.next_btn = button('Наступний політ', primary=True)
         self.next_btn.clicked.connect(self._next)
         row.addWidget(self.next_btn)
         lay.addLayout(row)
@@ -796,34 +894,35 @@ class SessionWindow(QMainWindow):
     def _show_result(self):
         s, f = self.summary, self.current
         self.again_btn.setVisible(f.phase == 'drill')
+        nxt = self.participant.next_flight(self.session)
         if f.phase == 'drill':
-            self.result_title.setText(f'{f.title.capitalize()} done')
+            self.result_title.setText(f'{f.title.capitalize()}: виконано')
             shown, right = s.get('distractions_presented', 0), s.get('distractions_success', 0)
-            lines = [f'Gates passed: {s["gates_passed"]}',
-                     f'Time: {s["flight_time_s"]:.0f} s' if s.get('flight_time_s') else '',
-                     f'Answered correctly: {right} of {shown}' if shown else '',
-                     ('Fly it again if the answers are not yet automatic; otherwise go on.' if shown
-                      else 'Fly it again if the controls are not yet comfortable; otherwise go on.')]
+            lines = [f'Пройдено воріт: {s["gates_passed"]}',
+                     f'Час: {s["flight_time_s"]:.0f} с' if s.get('flight_time_s') else '',
+                     f'Правильних відповідей: {right} із {shown}' if shown else '',
+                     ('Пролетіть її ще раз, якщо відповіді ще не стали автоматичними; інакше йдіть далі.' if shown
+                      else 'Пролетіть її ще раз, якщо керування ще незвичне; інакше йдіть далі.')]
             self.result_text.setText('<br>'.join(line for line in lines if line))
-            self.next_btn.setText('Next flight')
+            self.next_btn.setText('Наступний політ')
             self.show_page('result')
             return
-        self.result_title.setText(f'Flight {f.flight} done')
+        self.result_title.setText(f'Політ {f.flight}: виконано')
         skipped = len(s.get('skipped_gates_instructed') or [])
         lines = [
-            f'Gates passed: {s["gates_passed"]} of {s["gates_total"]}'
-            + (f' ({skipped} skipped on instruction)' if skipped else ''),
-            f'Time: {s["flight_time_s"]:.0f} s' if s.get('flight_time_s') else 'Time: -',
-            f'Mean distance from the route: {s["route_dev_mean_m"]:.1f} m' if s.get('route_dev_mean_m') else '',
-            f'Impacts: {s["impacts"]}   Upsets (recovered): {s.get("upsets", 0)}' + ('   · crashed' if s.get('crashed') else ''),
-            ('Delivery: done, ' + f'{s["delivery_offset_m"]:.1f} m from the drop pad centre'
-             if s.get('delivered') else 'Delivery: not done'),
-            f'Landed on the pad: {"yes" if s.get("landed_on_pad") else "no"}',
-            f'Radio and alarms answered: {s.get("distractions_success", 0)} of {s.get("distractions_presented", 0)}',
+            f'Пройдено воріт: {s["gates_passed"]} із {s["gates_total"]}'
+            + (f' ({skipped} пропущено за вказівкою)' if skipped else ''),
+            f'Час: {s["flight_time_s"]:.0f} с' if s.get('flight_time_s') else 'Час: -',
+            f'Середня відстань від маршруту: {s["route_dev_mean_m"]:.1f} м' if s.get('route_dev_mean_m') else '',
+            f'Удари: {s["impacts"]}   Втрати керування (з відновленням): {s.get("upsets", 0)}'
+            + ('   · аварія' if s.get('crashed') else ''),
+            ('Доставка: виконано, ' + f'{s["delivery_offset_m"]:.1f} м від центру майданчика'
+             if s.get('delivered') else 'Доставка: не виконано'),
+            f'Посадка на майданчик H: {"так" if s.get("landed_on_pad") else "ні"}',
+            f'Відповіді на радіо і тривоги: {s.get("distractions_success", 0)} із {s.get("distractions_presented", 0)}',
         ]
         self.result_text.setText('<br>'.join(line for line in lines if line))
-        nxt = self.participant.next_flight(self.session)
-        self.next_btn.setText('Next flight' if nxt else 'Finish session')
+        self.next_btn.setText('Наступний політ' if nxt else 'До опитування після сесії')
         self.show_page('result')
 
     def _next(self):
@@ -837,21 +936,170 @@ class SessionWindow(QMainWindow):
         else:
             self.sim.stop()
             self.sim_flight = None
-            self._ask_kss('end')
+            self._show_questions()
 
-    # ------------------------------------------------------------ done
+    # ------------------------------------------------------------ questionnaire after the session
+    def _build_questions(self):
+        w, lay = page()
+        lay.addWidget(label('Після сесії', 'title'))
+        lay.addWidget(label('Кілька запитань про сесію загалом.', 'subtitle'))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        inner.setObjectName('page')
+        il = QVBoxLayout(inner)
+        il.setContentsMargins(0, 0, 12, 0)
+        self.q_rows = [RatingRow(*item) for item in protocol.SESSION_SCALES]
+        for r in self.q_rows:
+            r.slider.on_touch.append(self._questions_ready)
+            il.addWidget(r)
+        il.addWidget(label(f'<b>{protocol.HARDEST[1]}</b>'))
+        self.q_hardest = QButtonGroup(self)
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(protocol.HARDEST[2]):
+            r = QRadioButton(text)
+            r.setProperty('key', key)
+            self.q_hardest.addButton(r)
+            grid.addWidget(r, i // 2, i % 2)
+        self.q_hardest.buttonClicked.connect(lambda _: self._questions_ready())
+        il.addLayout(grid)
+        il.addWidget(label(f'<b>{protocol.DISCOMFORT[1]}</b>'))
+        self.q_discomfort = []
+        grid = QGridLayout()
+        for i, (key, text) in enumerate(protocol.DISCOMFORT[2]):
+            c = QCheckBox(text)
+            c.setProperty('key', key)
+            c.stateChanged.connect(lambda _: self._questions_ready())
+            self.q_discomfort.append(c)
+            grid.addWidget(c, i // 2, i % 2)
+        il.addLayout(grid)
+        il.addWidget(label(f'<b>{protocol.COMMENT[1]}</b>'))
+        self.q_comment = QPlainTextEdit()
+        self.q_comment.setFixedHeight(90)
+        il.addWidget(self.q_comment)
+        il.addStretch(1)
+        scroll.setWidget(inner)
+        lay.addWidget(scroll, 1)
+        self.q_btn = button('Зберегти відповіді', primary=True)
+        self.q_btn.clicked.connect(self._save_questions)
+        lay.addWidget(self.q_btn, alignment=Qt.AlignRight)
+        return w
+
+    def _show_questions(self):
+        for r in self.q_rows:
+            r.reset()
+        self.q_hardest.setExclusive(False)
+        for b in self.q_hardest.buttons():
+            b.setChecked(False)
+        self.q_hardest.setExclusive(True)
+        for c in self.q_discomfort:
+            c.setChecked(False)
+        self.q_comment.setPlainText('')
+        self.q_btn.setEnabled(False)
+        self.show_page('questions')
+
+    def _questions_ready(self):
+        self.q_btn.setEnabled(all(r.slider.touched for r in self.q_rows)
+                              and self.q_hardest.checkedButton() is not None
+                              and any(c.isChecked() for c in self.q_discomfort))
+
+    def _save_questions(self):
+        answers = {r.key: r.get() for r in self.q_rows}
+        answers[protocol.HARDEST[0]] = self.q_hardest.checkedButton().property('key')
+        answers[protocol.DISCOMFORT[0]] = [c.property('key') for c in self.q_discomfort if c.isChecked()]
+        answers[protocol.COMMENT[0]] = self.q_comment.toPlainText().strip()
+        labels = {key: question for key, _, question, *_ in protocol.SESSION_SCALES}
+        labels.update({protocol.HARDEST[0]: protocol.HARDEST[1], protocol.DISCOMFORT[0]: protocol.DISCOMFORT[1],
+                       protocol.COMMENT[0]: protocol.COMMENT[1]})
+        choices = {**dict(protocol.HARDEST[2]), **dict(protocol.DISCOMFORT[2])}
+        path = self.participant.dir / f'session_{self.session}_questionnaire.json'
+        path.write_text(json.dumps({**answers, 'labels': labels, 'choices': choices}, ensure_ascii=False, indent=2))
+        self.participant.log(self.session, 'session_questionnaire', **answers)
+        self._ask_kss('end')
+
+    # ------------------------------------------------------------ done, processing and the report
     def _build_done(self):
         w, lay = page()
-        lay.addWidget(label('Session complete', 'title'))
-        lay.addWidget(label('Thank you. The results are saved in the participant folder.', 'subtitle'))
+        self.done_title = label('', 'title')
+        lay.addWidget(self.done_title)
+        self.done_text = label('', 'subtitle', wrap=True)
+        lay.addWidget(self.done_text)
+        self.done_status = label('', 'status', wrap=True)
+        lay.addWidget(self.done_status)
         lay.addStretch(1)
-        b = button('Back to the plan', primary=True)
-        b.clicked.connect(lambda: (self._refresh_home(), self.show_page('home')))
-        lay.addWidget(b, alignment=Qt.AlignRight)
+        row = QHBoxLayout()
+        self.done_home = button('На початок')
+        self.done_home.clicked.connect(lambda: (self._refresh_home(), self.show_page('home')))
+        row.addWidget(self.done_home)
+        row.addStretch(1)
+        self.done_process = button('Обробити запис і відкрити звіт', primary=True)
+        self.done_process.clicked.connect(lambda: self._process(extract=True))
+        row.addWidget(self.done_process)
+        lay.addLayout(row)
         return w
+
+    def _show_done(self):
+        self.done_title.setText('Вільний політ записано' if self.free else 'Сесію завершено')
+        self.done_text.setText('Дякуємо. Запис збережено в папці користувача. Обробка відео (обличчя, пульс, погляд, '
+                               'емоції) триває приблизно третину тривалості запису; після неї відкриється сторінка '
+                               'звіту в браузері.')
+        self.done_status.setText('')
+        self.free = False
+        self.session = None
+        self._update_buttons()
+        self.done_process.setEnabled(self.post is None)
+        self.show_page('done')
+
+    def _process(self, extract):
+        """Signals from the videos of the user (only those not yet processed), then the report page."""
+        p = self.participant
+        if p is None or self.post is not None:
+            return
+        report = [str(RESEARCH_PYTHON), '-m', 'opstate.report', str(p.dir), '--open']
+        steps = [('Формування звіту ...', report)]
+        if extract:
+            steps.insert(0, ('Обробка відео: обличчя, пульс, погляд, емоції ...',
+                             [str(RESEARCH_PYTHON), '-m', 'opstate.extract.session', str(p.dir)]))
+        self.post_steps = steps
+        self.post_log = open(p.dir / 'process.log', 'w')
+        self._next_step()
+
+    def _next_step(self):
+        if not self.post_steps:
+            self.post = None
+            self.post_log.close()
+            self._post_text('Звіт відкрито в браузері.')
+            self._update_buttons()
+            self.done_process.setEnabled(True)
+            return
+        self.post_text, command = self.post_steps.pop(0)
+        self.post_started = time.time()
+        self.post = subprocess.Popen(command, stdout=self.post_log, stderr=subprocess.STDOUT,
+                                     cwd=str(EXPERIMENT.parent / 'research'))
+        self._update_buttons()
+        self.done_process.setEnabled(False)
+
+    def _post_text(self, text):
+        self.post_status.setText(text)
+        self.done_status.setText(text)
+
+    def _poll_post(self):
+        code = self.post.poll()
+        if code is None:
+            self._post_text(f'{self.post_text}  {time.time() - self.post_started:.0f} с')
+        elif code == 0:
+            self._next_step()
+        else:
+            self.post, self.post_steps = None, []
+            self.post_log.close()
+            self._post_text('Обробка зупинилася з помилкою. Див. process.log у папці користувача.')
+            self._update_buttons()
+            self.done_process.setEnabled(True)
 
     # ------------------------------------------------------------ timer
     def _tick(self):
+        if self.post is not None:
+            self._poll_post()
         if self.rest_end is not None:
             self.rest_view.remaining = self.rest_end - time.time()
             self.rest_view.update()
@@ -874,13 +1122,15 @@ class SessionWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.fly is not None and self.fly.poll() is None:
-            if QMessageBox.question(self, 'Flight running', 'A flight is running. Stop it and quit?') \
+            if QMessageBox.question(self, 'Триває політ', 'Триває політ. Зупинити його і вийти?') \
                     != QMessageBox.Yes:
                 event.ignore()
                 return
             if self.fly is not None:            # the flight may have ended while the question was open
                 self.fly.terminate()
         self.preview_timer.stop()
+        if self.post is not None:
+            self.post.terminate()
         if self.participant is not None and self.session is not None:
             self._stop_video()
         elif self.cam is not None:

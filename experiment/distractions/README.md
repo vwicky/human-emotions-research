@@ -1,6 +1,6 @@
 # Distractions during measured flights
 
-Status: decided 10 Dec 2026 (section 6).
+Status: decided 10 Dec 2026 (section 6); schedule scaled and training added 13 Dec 2026 (sections 3 and 3b).
 
 Distractions are secondary tasks and events that a real UAV operator meets during a mission: vehicle warnings, radio calls, airspace advisories, changes of the mission and things to spot through the camera. They raise the load in a controlled, logged way, so that flight errors and the operator's signals can be compared with a known cause.
 
@@ -32,13 +32,30 @@ Wind gusts are part of the difficulty level, not a distraction: they act on the 
 
 | Level | Distractions per flight | Types drawn from | Minimum gap |
 |---|---|---|---|
-| easy | 0 to 1 | D1, D2, D6, D8 | 30 s |
-| medium | 2 to 3 | D1, D2, D4, D5, D6, D8 | 20 s |
-| hard | 4 to 5 | D1, D2, D4, D5, D6, D8 | 12 s |
+| easy | 1 to 2 | D1, D2, D6, D8 | 30 s |
+| medium | 3 to 4 | D1, D2, D4, D5, D6, D8 | 20 s |
+| hard | 6 to 7 | D1, D2, D4, D5, D6, D8 | 12 s |
 
-Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 8 s away from any other onset (on hard about 2 % of flights get one event fewer, when no free time is left).
+Video interference (D9) is drawn on top of this: 0 to 1 events on easy, 1 to 2 on medium, 2 to 3 on hard, each at least 8 s away from any other onset. The numbers were raised on 13 Dec 2026 with the second course layout, whose flights take about 3 minutes instead of 1.5 to 2: the rate of events per minute stays about the same. When a hard flight gets more events than there are types, the extra ones repeat a type other than D1 (the battery fails once per flight).
 
-The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 80 s. Onboarding flights show every type once: flight 1 none, flight 2 D2, D8 and D9, flight 3 D4 and D6, flight 4 D1 and D5. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
+The first distraction comes not earlier than 15 s after the hand-over to the pilot (the end of the automatic takeoff); onsets are drawn within the following 150 s. Only one radio exchange (D2 to D5) runs at a time; a call that falls during another one waits.
+
+## 3b. Training
+
+Decided 13 Dec 2026 by the author after the first gamepad flights, in which no distraction was answered because the responses were not yet known. Training comes before the measured flights and is not analysed.
+
+Four drills on the easy course, each about 1 to 2 minutes, teach one group of events:
+
+| Drill | Content | Events (onset after the hand-over, s; h: with a hint) |
+|---|---|---|
+| 1. Flying | take off, gates 1 to 3, back to the H pad | none |
+| 2. Alarms | link alarm, video interference, low battery | D8 h 12, D9 h 30, D8 50, D9 68, D1 h 88 |
+| 3. Radio | altitude report, hold position, skip a gate | D2 h 12, D4 h 36, D5 h 60, D2 84, D4 108 |
+| 4. Targets | target marker | D6 h 12, D6 h 30, D6 48 |
+
+An event with a hint shows a panel below the alert banner with what happened and which button answers it, named for the device in use (for example "LINK ALARM (top right, beeping). Acknowledge it: press RB"); the panel stays until the event is settled. The later events of a drill come without a hint. Every event of a drill is followed by feedback: CORRECT with the response time, or TOO LATE, WRONG or MISSED with a one-line reminder of the response. The consequences of section 3a apply in drills too. When all events are settled the banner says DRILL COMPLETE and the pilot lands; a drill can be flown again from the session window, and the earlier attempt is kept with the suffix `_repeated`. No ratings are asked after a drill.
+
+Then four practice flights like the measured ones (easy, medium, hard, hard), with ratings. The first three show every type between them (flight 1: D8, D2, D9; flight 2: D6, D4, D1, D9; flight 3: D5, D2, D6, D8, D4 and D9 twice), the fourth is drawn like a measured hard flight. There are no hints; feedback appears only after an error. Measured flights have no coaching at all.
 
 ## 3a. Consequences in the flight
 

@@ -154,7 +154,7 @@ def ground_model():
 
 
 FUEL = 'https://fuel.gazebosim.org/1.0/OpenRobotics/models'   # CC0 models, cached locally
-COURSE_BOX = (50.0, 90.0)   # |x|, |y| that holds the route of every variant; scenery stays outside
+COURSE_BOX = (60.0, 110.0)  # |x|, |y| that holds the route of every variant; scenery stays outside
 
 
 def fuel(model, name, x, y, yaw=0.0):
@@ -175,11 +175,11 @@ def scenery():
 
     parts = []
     for i in range(70):
-        x, y = outside_point(55, 170)
+        x, y = outside_point(65, 180)
         parts.append(fuel('Oak tree' if i % 3 else 'Pine Tree', f'tree_{i}', x, y, rng.uniform(0, 6.28)))
     for i in range(9):                          # farmhouses of a village around the fields
         a = 2 * math.pi * i / 9 + 0.3
-        r = rng.uniform(115, 165)
+        r = rng.uniform(130, 175)               # outside the course box at every angle
         w, d, h = rng.uniform(7, 10), rng.uniform(9, 14), rng.choice([3.5, 4.0, 6.5])
         parts.append(model(f'house_{i}', 'a', r * math.cos(a), r * math.sin(a), a + math.pi / 2,
                            house_links(w, d, h)))
@@ -249,6 +249,54 @@ def barn_links(width, depth, wall):
     return links
 
 
+def open_barn_links(width, depth, wall, door_width, door_height, thick=0.2):
+    """The barn on the route: flown through from one gable door to the other (along its y axis).
+    Collisions: the walls as separate boxes around the two door openings, the gables as steps."""
+    key = f'{width:.1f}x{depth:.1f}x{wall:.1f}'
+    walls = mesh_file(f'open_barn_{key}_d{door_width:.1f}',
+                      lambda: meshes.open_barn(width, depth, wall, door_width, door_height, 2.5, thick))
+    roof = mesh_file(f'roof_{key}_2.0', lambda: meshes.gable_roof(width, depth, wall, 2.0))
+    floor = mesh_file(f'barn_floor_{key}', lambda: _boxes([((0, 0, 0.015), (width - 2 * thick, depth, 0.03))], 2.0))
+    hw, hd, hdw = width / 2, depth / 2, door_width / 2
+    cols = [((side * (hw - thick / 2), 0, wall / 2, 0, 0, 0), _box((thick, depth, wall))) for side in (1, -1)]
+    for end in (1, -1):
+        y = end * (hd - thick / 2)
+        for side in (1, -1):
+            cols.append(((side * (hw + hdw) / 2, y, wall / 2, 0, 0, 0), _box((hw - hdw, thick, wall))))
+        cols.append(((0, y, (door_height + wall) / 2, 0, 0, 0), _box((door_width, thick, wall - door_height))))
+        steps = 4
+        for k in range(steps):
+            cols.append(((0, y, wall + hw * (k + 0.5) / steps, 0, 0, 0),
+                         _box((width * (1 - (k + 0.5) / steps), thick, hw / steps))))
+    slab = (hw + 0.45) * math.sqrt(2)
+    roof_cols = [((side * (hw / 2 + 0.2), 0, wall + hw / 2 - 0.1, 0, side * math.pi / 4, 0),
+                  _box((slab, depth + 0.7, 0.2))) for side in (1, -1)]
+    return [mesh_link('walls', (0, 0, 0, 0, 0, 0), walls, acg('WoodSiding005'), cols),
+            mesh_link('roof', (0, 0, 0, 0, 0, 0), roof, acg('CorrugatedSteel005', 0.15), roof_cols),
+            mesh_link('floor', (0, 0, 0, 0, 0, 0), floor, acg('Planks040'))]
+
+
+def route_buildings(variant, lvl):
+    """The buildings the route goes through: the barn around gate 4 and the alley around gate 9
+    (two sheds and a canopy between their roofs). Door and alley width follow the level."""
+    b, a = course.BARN, course.ALLEY
+    parts = [model('route_barn', variant, b['x'], b['y'], 0,
+                   open_barn_links(b['width'], b['depth'], b['wall'], lvl.door_width, b['door_height']))]
+    offset = lvl.alley_width / 2 + a['shed_width'] / 2
+    for name, side in (('west', -1), ('east', 1)):
+        parts.append(model(f'alley_shed_{name}', variant, a['x'] + side * offset, a['y'], 0,
+                           gable_building(a['shed_width'], a['length'], a['wall'], 'Plaster001',
+                                          'RoofingTiles012A', 2.0, 1.6)))
+    # the canopy rests on the two roofs, which reach its height this far behind the alley walls
+    reach = a['canopy'] - a['wall']
+    span = lvl.alley_width + 2 * reach + 0.6
+    canopy = mesh_file(f'alley_canopy_{span:.1f}', lambda: _boxes([((0, 0, 0), (span, a['length'], 0.12))], 2.0))
+    parts.append(model('alley_canopy', variant, a['x'], a['y'], 0,
+                       [mesh_link('canopy', (0, 0, a['canopy'], 0, 0, 0), canopy, acg('CorrugatedSteel005', 0.15),
+                                  [((0, 0, 0, 0, 0, 0), _box((span, a['length'], 0.12)))])]))
+    return ''.join(parts)
+
+
 def house_links(width, depth, wall):
     links = gable_building(width, depth, wall, 'Plaster001', 'RoofingTiles012A', 2.0, 1.6)
     glass = material((0.10, 0.13, 0.17))
@@ -297,16 +345,20 @@ def fence_links(length, posts_every=2.8):
                       [((0, 0, 0.65, 0, 0, 0), _box((length, 0.12, 1.3)))])]
 
 
+def _bale_mesh():
+    m = meshes.Mesh()
+    m.cylinder(0.75, 1.2, 0.8, segments=24, z0=-0.6, axis='y')
+    return m
+
+
+def _bale_links(uri):
+    return [mesh_link('bale', (0, 0, 0.75, 0, 0, 0), uri, acg('ThatchedRoof001A'),
+                      [((0, 0, 0, math.pi / 2, 0, 0), _cyl(0.75, 1.2))])]
+
+
 def round_bale(name, variant, x, y, yaw=0.0):
     """A round hay bale lying on its side."""
-    def build():
-        m = meshes.Mesh()
-        m.cylinder(0.75, 1.2, 0.8, segments=24, z0=-0.6, axis='y')
-        return m
-    uri = mesh_file('bale', build)
-    return model(name, variant, x, y, yaw,
-                 [mesh_link('bale', (0, 0, 0.75, 0, 0, 0), uri, acg('ThatchedRoof001A'),
-                            [((0, 0, 0, math.pi / 2, 0, 0), _cyl(0.75, 1.2))])])
+    return model(name, variant, x, y, yaw, _bale_links(mesh_file('bale', _bale_mesh)))
 
 
 def model(name, variant, x, y, yaw, links):
@@ -316,23 +368,33 @@ def model(name, variant, x, y, yaw, links):
             f'{"".join(links)}</model>')
 
 
+FARM_YAW = -math.pi / 2     # the yard opens to the south, where the route comes from and leaves
+
+
 def farm(variant):
-    """The delivery farm next to the route: a gravel yard with the drop pad, open towards the route
-    (east in the base layout), a barn behind it, two silos, fences on the north and south, hay bales."""
+    """The delivery farm inside the loop of the route: a gravel yard with the drop pad, open towards
+    the route (local +x, turned to the south), a barn behind it, two silos, fences on both sides,
+    hay bales. Positions are given in the farm's own frame and turned by FARM_YAW."""
     dx, dy = course.DELIVERY
+    cos, sin = math.cos(FARM_YAW), math.sin(FARM_YAW)
+
+    def at(name, lx, ly, links, yaw=0.0):
+        return model(name, variant, dx + lx * cos - ly * sin, dy + lx * sin + ly * cos, FARM_YAW + yaw, links)
+
     yard = mesh_file('yard', lambda: _boxes([((0, 0, 0.01), (15, 15, 0.02))], 2.0))
+    bale = mesh_file('bale', _bale_mesh)
     parts = [
-        model('farm_yard', variant, dx, dy, 0, [mesh_link('ground', (0, 0, 0, 0, 0, 0), yard, acg('Gravel043'))]),
-        model('drop_pad', variant, dx, dy, 0, [box_link('pad', (0, 0, 0.03, 0, 0, 0), (3, 3, 0.01),
-                                                         material(texture='pad_drop.png'), collide=False)]),
-        model('barn', variant, dx - 12, dy, 0, barn_links(10, 14, 5)),
-        model('silo_1', variant, dx - 8, dy + 12, 0, silo_links(2.5, 12)),
-        model('silo_2', variant, dx - 3, dy + 14, 0, silo_links(1.8, 9)),
-        model('fence_n', variant, dx, dy + 8, 0, fence_links(14)),
-        model('fence_s', variant, dx, dy - 8, 0, fence_links(14)),
+        at('farm_yard', 0, 0, [mesh_link('ground', (0, 0, 0, 0, 0, 0), yard, acg('Gravel043'))]),
+        at('drop_pad', 0, 0, [box_link('pad', (0, 0, 0.03, 0, 0, 0), (3, 3, 0.01),
+                                       material(texture='pad_drop.png'), collide=False)]),
+        at('barn', -12, 0, barn_links(10, 14, 5)),
+        at('silo_1', -8, -12, silo_links(2.5, 12)),
+        at('silo_2', -3, -14, silo_links(1.8, 9)),
+        at('fence_n', 0, 8, fence_links(14)),
+        at('fence_s', 0, -8, fence_links(14)),
     ]
-    bales = [(-5.0, -5.5), (-3.5, -5.6), (-4.2, -6.9), (2.0, -12.0), (3.6, -12.1), (5.2, -11.8), (-16, 9), (-16, 10.6)]
-    parts += [round_bale(f'bale_{k}', variant, dx + bx, dy + by) for k, (bx, by) in enumerate(bales)]
+    bales = [(-5.0, -5.5), (-3.5, -5.6), (-4.2, -6.9), (2.0, -12.0), (3.6, -12.1), (5.2, -11.8), (-16, -9), (-16, -10.6)]
+    parts += [at(f'bale_{k}', bx, by, _bale_links(bale)) for k, (bx, by) in enumerate(bales)]
     return ''.join(parts)
 
 
@@ -407,6 +469,7 @@ def make_world(variant, level):
     # the drone is part of the world; PX4 attaches to it (PX4_GZ_MODEL_NAME=x500_fpv_0)
     parts.append('<include><uri>model://x500_fpv</uri><name>x500_fpv_0</name><pose>0 0 0 0 0 0</pose></include>')
     parts.append(pad_cones('land', *course.landing_pad(variant)))
+    parts.append(route_buildings(variant, lvl))
     parts += [gate_model(g, lvl.gate_opening) for g in course.gates(variant)]
     parts += [pole_model(i + 1, x, y) for i, (x, y) in enumerate(course.poles(variant))]
     parts.append('\n  </world>\n</sdf>\n')
@@ -417,6 +480,8 @@ def make_world(variant, level):
 
 def main():
     make_textures()
+    for old in MESHES.glob('*.obj'):            # meshes of an earlier layout are not kept
+        old.unlink()
     (HERE / 'models' / 'course_assets' / 'model.config').write_text(
         '<?xml version="1.0"?>\n<model><name>course_assets</name><version>1.0</version>'
         '<sdf version="1.9">model.sdf</sdf><description>Textures of the course worlds</description></model>\n')

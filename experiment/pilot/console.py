@@ -22,6 +22,7 @@ from pygame._sdl2 import controller
 from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node
 
+from pilot.distractions import BUTTONS, DRILL_TITLES, HINTS, feedback
 from sim.director import CHASE_TOPIC
 
 SEND_HZ = 50
@@ -115,7 +116,7 @@ class Sticks:
 
 class Console:
     def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
-                 session=False):
+                 session=False, drill=None):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -137,6 +138,9 @@ class Console:
         self._video, self._video_key = None, None
         self.help = False                       # key help panel (H)
         self.session = session                  # session mode: no scores, the window closes after landing
+        self.drill = drill                      # number of the training drill, or None
+        self.coaching = None                    # training: (title, text, colour, until) shown below the alert
+        self._drill_intro = False
         self._escape_at = 0.0
         self._restart_at = 0.0
         self.restart = False                    # the pilot asked to restart the flight (session only)
@@ -158,6 +162,24 @@ class Console:
     def interference(self, duration):
         now = time.time()
         self.noise = (now, now + duration)
+
+    # -- training: hints before an event is answered and feedback after it
+    @property
+    def device(self):
+        return 'pad' if self.sticks.pad is not None else 'keys'
+
+    def coach(self, what, d):
+        names = BUTTONS[self.device]
+        if what == 'hint':
+            title, text = (t.format(variant=d.variant.upper(), **names) for t in HINTS[d.kind])
+            self.coaching = (title, text, ACCENT, math.inf)       # stays until the event is settled
+        else:
+            line = feedback(d, self.device)
+            if line:
+                text, good = line
+                self.coaching = (text, '', GOOD if good else BAD, time.time() + (3.0 if good else 6.0))
+            elif self.coaching and self.coaching[3] == math.inf:
+                self.coaching = None
 
     # -- consequences of unanswered distractions
     def hold(self, seconds, reason):
@@ -305,7 +327,15 @@ class Console:
             return f'LOAD DELIVERED - TAKE OFF: W or T  ({left:.0f} s)', (40, 150, 80)
         if f.notice and now - f.notice[1] < 6:
             return 'PX4: ' + f.notice[0], (240, 170, 60)
+        if self.drill and s.armed and self._drill_complete():
+            where = 'COME BACK AND LAND ON THE H PAD' if self.drill == 1 else 'LAND'
+            return f'DRILL COMPLETE - {where}: {BUTTONS[self.device]["land"]}', (40, 150, 80)
         return None
+
+    def _drill_complete(self):
+        if self.drill == 1:
+            return self.flight.tracker.next_gate is None
+        return self.distractions.all_done and (self.coaching is None or self.coaching[3] != math.inf)
 
     def _draw_hud(self):
         w, h = self.screen.get_size()
@@ -319,7 +349,8 @@ class Console:
         # top centre: timer, next target, gates
         t = now - f.t_armed if f.t_armed and not f.finished else 0
         nxt = f.tracker.next_gate
-        target = f'GATE {nxt}' if nxt else ('DELIVERY  farm yard' if f.delivered_at is None else 'LAND  H')
+        target = f'GATE {nxt}' if nxt else ('DELIVERY  farm yard' if f.delivered_at is None and self.drill != 1
+                                             else 'LAND  H')
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
         top = self._lines([(f'{int(t // 60):02d}:{int(t % 60):02d}', self.small, DIM),
@@ -347,6 +378,28 @@ class Console:
             rect = img.get_rect(midtop=(w // 2, top.bottom + 14)).inflate(36, 16)
             self._panel(rect, 210, colour)
             self.screen.blit(img, img.get_rect(center=rect.center))
+            below = rect.bottom
+        else:
+            below = top.bottom
+
+        # training: what happened and which button answers it, or how the answer went
+        if self.coaching and now > self.coaching[3]:
+            self.coaching = None
+        if self.coaching:
+            title, text, colour, _ = self.coaching
+            width = min(int(w * 0.8), 1000)
+            rows = [(line, self.big, (255, 255, 255)) for line in self._wrap(title, self.big, width)]
+            rows += [(line, self.font, (255, 255, 255)) for line in self._wrap(text, self.font, width)]
+            height = sum(font.get_height() + 4 for _, font, _ in rows) + 20
+            rect = pygame.Rect(0, 0, max(font.size(line)[0] for line, font, _ in rows) + 48, height)
+            rect.midtop = (w // 2, below + 14)
+            self._panel(rect, 225, tuple(int(c * 0.55) for c in colour))
+            pygame.draw.rect(self.screen, colour, rect, 3, border_radius=10)
+            y = rect.top + 10
+            for line, font, fg in rows:
+                img = font.render(line, True, fg)
+                self.screen.blit(img, img.get_rect(midtop=(w // 2, y)))
+                y += font.get_height() + 4
 
         # short confirmations of the pilot's own actions, below the centre
         if self.toast and now - self.toast[1] < 2.0:
@@ -478,6 +531,9 @@ class Console:
                     self.mav.position_mode()        # after the automatic takeoff, hand over to the pilot
                 if s.mode == 'POSCTL' and s.armed:
                     self.distractions.begin(now)
+                    if self.drill and not self._drill_intro:
+                        self._drill_intro = True
+                        self.coaching = (*DRILL_TITLES[self.drill], ACCENT, now + 9.0)
                 self.flight.step(sticks, self.director.wind_state, self.view)
                 if self.flight.just_delivered:
                     self.flight.just_delivered = False

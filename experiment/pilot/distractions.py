@@ -1,4 +1,4 @@
-"""Distractions during a flight: schedule, the eight types and their scoring.
+"""Distractions during a flight: schedule, the types, their scoring and the training programme.
 
 The catalogue, the schedule per level and the success rules are described in
 experiment/distractions/README.md. Every distraction has an onset (the moment the operator can
@@ -7,35 +7,82 @@ perceive it), a required response and an outcome: success, wrong, late or missed
 from dataclasses import dataclass, field
 import math
 
-# level: (fewest, most, types, minimum gap in s)
+# Measured flights. level: (fewest, most, types, minimum gap in s)
 SCHEDULE = {
-    'easy': (0, 1, ['D1', 'D2', 'D6', 'D8'], 30.0),
-    'medium': (2, 3, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 20.0),
-    'hard': (4, 5, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 12.0),
+    'easy': (1, 2, ['D1', 'D2', 'D6', 'D8'], 30.0),
+    'medium': (3, 4, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 20.0),
+    'hard': (6, 7, ['D1', 'D2', 'D4', 'D5', 'D6', 'D8'], 12.0),
 }
 # D9 (video interference) is drawn separately: (fewest, most) per flight
 INTERFERENCE = {'easy': (0, 1), 'medium': (1, 2), 'hard': (2, 3)}
 INTERFERENCE_GAP = 8.0  # s between a D9 onset and any other onset
-# onboarding flights show every type once, so the responses are learnt before measured flights
 # D3 (airspace advisory) was dropped on 10 Dec 2026 by the author: ignoring it had no effect on the flight
-ONBOARDING = {1: [], 2: ['D2', 'D8', 'D9'], 3: ['D4', 'D6'], 4: ['D1', 'D5']}
 FIRST_ONSET = 15.0      # s after the hand-over to the pilot
-WINDOW = 80.0           # s within which onsets are drawn (a flight of the course takes 70 to 120 s)
+WINDOW = 150.0          # s within which onsets are drawn (a flight of the course takes about 3 minutes)
 CALLSIGN = 'Drone one'
+
+# Training (decided 13 Dec 2026). Drills teach one group of events each on the easy course:
+# (onset s after the hand-over, type, hint shown). An event with a hint shows what happened and
+# which button answers it; the later ones of a drill come without it. Every answer gets feedback.
+DRILLS = {
+    1: [],                                                              # flying only
+    2: [(12, 'D8', True), (30, 'D9', True), (50, 'D8', False), (68, 'D9', False), (88, 'D1', True)],   # alarms
+    3: [(12, 'D2', True), (36, 'D4', True), (60, 'D5', True), (84, 'D2', False), (108, 'D4', False)],  # radio
+    4: [(12, 'D6', True), (30, 'D6', True), (48, 'D6', False)],                                          # targets
+}
+DRILL_TITLES = {
+    1: ('DRILL 1: FLYING', 'Fly through gates 1 to 3, then come back and land on the H pad'),
+    2: ('DRILL 2: ALARMS', 'Keep flying the gates. Alarms will appear: answer each one'),
+    3: ('DRILL 3: RADIO', 'Keep flying the gates. Control will call you on the radio'),
+    4: ('DRILL 4: TARGETS', 'Keep flying the gates. Mark every target marker you see'),
+}
+DRILL_GATES = {1: 3}    # a drill that uses only the first gates of the course
+# Practice flights are full flights; the first three show every type between them, the fourth is
+# drawn like a measured flight of its level. No hints, feedback only after an error.
+PRACTICE = {1: ['D8', 'D2', 'D9'], 2: ['D6', 'D4', 'D1', 'D9'], 3: ['D5', 'D2', 'D6', 'D8', 'D4', 'D9', 'D9']}
 
 ALT_BANDS = [(0.0, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2, 3
 
+# Coaching texts: what happened and what answers it; {ack}, {spot}, {bands} name the buttons of the
+# device in use (gamepad or keyboard).
+BUTTONS = {
+    'pad': {'ack': 'RB', 'spot': 'LB', 'bands': 'D-pad  DOWN below 3 m   RIGHT 3 to 5 m   UP above 5 m',
+            'land': 'View button'},
+    'keys': {'ack': 'SPACE', 'spot': 'F', 'bands': 'keys  1 below 3 m   2 3 to 5 m   3 above 5 m', 'land': 'L'},
+}
+HINTS = {
+    'D1': ('LOW BATTERY WARNING', 'Acknowledge it: press {ack}'),
+    'D2': ('CONTROL ASKS YOUR ALTITUDE  (see ALT, top left)', '{bands}'),
+    'D4': ('CONTROL: HOLD POSITION', 'Let go of the sticks and hover until Control says resume'),
+    'D5': ('CONTROL: {variant} IS CLOSED', 'Fly around it, not through it, and go on to the next gate'),
+    'D6': ('TARGET MARKER AHEAD  (pink ball)', 'Mark it: press {spot} while you can see it'),
+    'D8': ('LINK ALARM  (top right, beeping)', 'Acknowledge it: press {ack}'),
+    'D9': ('VIDEO INTERFERENCE', 'Report it: press {ack}, at the latest 5 s after the picture is back'),
+}
+REMINDERS = {
+    'D1': 'a low battery warning is acknowledged with {ack}',
+    'D2': 'the altitude is reported with the {bands}',
+    'D4': 'on "hold position" let go of the sticks until Control says resume',
+    'D5': 'a closed gate is flown around, not through',
+    'D6': 'a target marker is marked with {spot} while it is visible',
+    'D8': 'a link alarm is acknowledged with {ack}',
+    'D9': 'video interference is reported with {ack}',
+}
 
-def plan(level, flight_no, rng):
-    """Onset offsets (s after hand-over) and types for one flight."""
-    if 1 <= flight_no <= 4:
-        kinds = [k for k in ONBOARDING[flight_no] if k != 'D9']
-        n_noise = ONBOARDING[flight_no].count('D9')
-        gap = 20.0
+
+def plan(level, phase, stage, rng):
+    """Onset offsets (s after hand-over), types and hint flags for one flight."""
+    if phase == 'drill':
+        return [(float(t), kind, hint) for t, kind, hint in DRILLS[stage]]
+    lo, hi, pool, gap = SCHEDULE[level]
+    if phase == 'practice' and stage in PRACTICE:
+        kinds = [k for k in PRACTICE[stage] if k != 'D9']
+        n_noise = PRACTICE[stage].count('D9')
     else:
-        lo, hi, pool, gap = SCHEDULE[level]
         n = int(rng.integers(lo, hi + 1))
-        kinds = list(rng.choice(pool, size=n, replace=n > len(pool)))
+        kinds = [str(k) for k in rng.choice(pool, size=min(n, len(pool)), replace=False)]
+        # more events than types: the extra ones repeat a type, but the battery fails only once
+        kinds += [str(k) for k in rng.choice([k for k in pool if k != 'D1'], size=n - len(kinds))]
         n_noise = int(rng.integers(INTERFERENCE[level][0], INTERFERENCE[level][1] + 1))
     times = _draw_times(len(kinds), gap, rng)
     events = list(zip(times, kinds))
@@ -47,17 +94,33 @@ def plan(level, flight_no, rng):
             if all(abs(t - u) >= INTERFERENCE_GAP for u in taken):
                 events.append((t, 'D9'))
                 break
-    return sorted(events)
+    return [(t, kind, False) for t, kind in sorted(events)]
 
 
 def _draw_times(n, gap, rng):
     if n == 0:
         return []
-    for _ in range(1000):
+    for _ in range(5000):
         times = sorted(rng.uniform(FIRST_ONSET, FIRST_ONSET + WINDOW, size=n))
         if all(b - a >= gap for a, b in zip(times, times[1:])):
             return [float(t) for t in times]
     return [FIRST_ONSET + i * gap for i in range(n)]
+
+
+def feedback(d, device):
+    """Coaching line after an event: (text, good). None when there is nothing to say."""
+    names = BUTTONS[device]
+    rt = '' if d.response_time is None else f' ({d.response_time:.1f} s)'
+    if d.outcome == 'success':
+        return ('CORRECT: gate skipped' if d.kind == 'D5' else f'CORRECT{rt}'), True
+    if d.outcome == 'late':
+        return f'TOO LATE{rt}: answer within {d.deadline:.0f} s', False
+    if d.outcome == 'wrong':
+        what = {'D2': f'WRONG BAND: {d.response_value}', 'D5': f'{d.variant.upper()} WAS CLOSED'}.get(d.kind, 'WRONG')
+        return f'{what} - {REMINDERS[d.kind].format(**names)}', False
+    if d.outcome == 'missed':
+        return f'MISSED - {REMINDERS[d.kind].format(**names)}', False
+    return None
 
 
 @dataclass
@@ -81,6 +144,8 @@ class Distraction:
     give_up: float = 20.0                # s from onset after which it counts as missed
     penalty_at: float | None = None      # s from onset: the consequence fires if there is no answer by then
     penalized: bool = False              # the consequence has fired
+    hint: bool = False                   # training: show what happened and which button answers it
+    hinted: bool = False
 
     def start(self, ctx):
         self.issued = self.onset = ctx.now
@@ -130,6 +195,7 @@ class Distraction:
             'issued': self.issued, 'onset': self.onset,
             'response_time_s': None if self.response_time is None else round(self.response_time, 3),
             'response_value': self.response_value, 'outcome': self.outcome, 'consequence': self.penalized,
+            'hint': self.hint,
             **self.state_at_onset,
         }
 
@@ -417,17 +483,20 @@ class Context:
     forced_descent: object = None        # forced_descent(seconds): Land mode for a while (stops above 1.5 m)
     retask: object = None                # retask(kind, delay): set by the manager
     log: object = None                   # log(event, **data): set by the manager
+    coach: object = None                 # training: coach('hint', d) and coach('result', d) show a coaching line
     ending: bool = False                 # the flight is over: no more consequences
     now: float = 0.0
 
 
 class DistractionManager:
-    def __init__(self, level, flight_no, rng, ctx, recorder):
+    def __init__(self, level, phase, stage, rng, ctx, recorder):
         self.ctx, self.recorder = ctx, recorder
+        # training: a drill coaches every event, a practice flight only the errors
+        self.coaching = {'drill': 'all', 'practice': 'errors'}.get(phase)
         self.pending = []
-        for i, (offset, kind) in enumerate(plan(level, flight_no, rng)):
+        for i, (offset, kind, hint) in enumerate(plan(level, phase, stage, rng)):
             cls = FACTORY[kind]
-            kw = {'planned': offset, 'index': i + 1}
+            kw = {'planned': offset, 'index': i + 1, 'hint': hint}
             self.pending.append(cls(rng=rng, **kw) if cls in (Airspace, Interference) else cls(**kw))
         self.active, self.finished = [], []
         self.t0 = None
@@ -461,9 +530,17 @@ class DistractionManager:
         for d in list(self.active):
             if not d.done:
                 d.update(self.ctx)
+            if d.hint and not d.hinted and d.onset is not None and not d.done and self.ctx.coach:
+                d.hinted = True
+                self.ctx.coach('hint', d)
             if d.done:
                 self.active.remove(d)
                 self._close(d)
+
+    @property
+    def all_done(self):
+        """Every planned event has been shown and settled (the end of a drill)."""
+        return self.t0 is not None and not self.pending and not self.active
 
     def _retask(self, kind, delay):
         """A consequence that adds one more distraction of a kind (a target shown again)."""
@@ -489,6 +566,9 @@ class DistractionManager:
     def _close(self, d):
         self.finished.append(d)
         self.recorder.event('distraction', **d.record())
+        if self.ctx.coach and not self.ctx.ending and (
+                self.coaching == 'all' or (self.coaching == 'errors' and d.outcome in ('wrong', 'late', 'missed'))):
+            self.ctx.coach('result', d)
 
     def end(self, now):
         self.ctx.now = now

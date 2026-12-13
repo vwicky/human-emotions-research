@@ -194,6 +194,32 @@ class RestView(QWidget):
 
 # ---------------------------------------------------------------- main window
 
+TASK = ('<b>Task.</b> Take off and fly through gates 1 to 12 in order. Gate 4 stands inside a barn: fly in '
+        'through one door and out through the other. Pass the slalom poles on alternating sides. Gate 9 stands '
+        'in an alley between two sheds. Then deliver the load: land on the yellow DROP pad in the farm yard, wait '
+        'until DELIVERED shows (3 s), take off and land on the H pad. Answer the radio and the alarms.<br><br>')
+DRILL_TASKS = {
+    1: ('<b>Drill 1: flying.</b> Take off, fly through gates 1 to 3, turn back and land on the H pad. '
+        'Nothing else happens in this drill.<br><br>'),
+    2: ('<b>Drill 2: alarms.</b> Keep flying the gates. Three kinds of alarm appear: the link alarm (top right, '
+        'beeping), video interference and the low battery warning. All three are answered with the acknowledge '
+        'button. The first alarms come with a hint on the screen, the later ones without. An alarm that is not '
+        'answered costs you the picture or the control for a few seconds. When the drill is complete, land.<br><br>'),
+    3: ('<b>Drill 3: radio.</b> Keep flying the gates. Control calls you: report your altitude band (the altitude '
+        'is shown top left), hold position (let go of the sticks until Control says resume), and skip a closed '
+        'gate (fly around it). The first calls come with a hint. When the drill is complete, land.<br><br>'),
+    4: ('<b>Drill 4: targets.</b> Keep flying the gates. A pink ball appears ahead for a few seconds: mark it '
+        'with the target button while you can see it. When the drill is complete, land.<br><br>'),
+}
+CONTROLS = ('<b>Gamepad.</b> Left stick climb and turn · right stick fly · Menu take off · View land · '
+            'RB (or A) acknowledge · LB (or B) mark target · D-pad down, right, up altitude band below 3 m, '
+            '3 to 5 m, above 5 m · Y first-person or chase view<br><br>'
+            '<b>Keys.</b> T take off · L land · arrows fly · W, S climb · A, D turn · Space acknowledge · '
+            'F mark target · 1, 2, 3 altitude band · V view<br><br>'
+            'The window closes by itself after landing. After a crash, X twice (keyboard: R twice) restarts the '
+            'flight from the start pad. Esc twice ends a flight early.')
+
+
 class SessionWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -233,8 +259,8 @@ class SessionWindow(QMainWindow):
     def _build_home(self):
         w, lay = page()
         lay.addWidget(label('Flight session', 'title'))
-        lay.addWidget(label('UAV operator experiment: practice flights, measured flights in triplets, '
-                            'ratings after every flight.', 'subtitle', wrap=True))
+        lay.addWidget(label('UAV operator experiment: training drills and practice flights, then measured flights '
+                            'in triplets with ratings after every flight.', 'subtitle', wrap=True))
         c, cl = card()
         row = QHBoxLayout()
         row.addWidget(label('Participant'))
@@ -307,9 +333,10 @@ class SessionWindow(QMainWindow):
             if folder:
                 if (folder / 'summary.json').exists():
                     summary = json.loads((folder / 'summary.json').read_text())
-                ratings = json.loads((folder / 'ratings.json').read_text())
-            phase = 'practice' if f.phase == 'practice' else f'triplet {f.triplet}'
-            cells = [str(f.flight), str(f.session), phase, f.course.upper(), f.level if folder else '·',
+                if (folder / 'ratings.json').exists():
+                    ratings = json.loads((folder / 'ratings.json').read_text())
+            cells = [str(f.flight), str(f.session), f.title, f.course.upper(),
+                     f.level if folder or f.phase == 'drill' else '·',
                      f'{summary.get("gates_passed", "")}' if folder else '',
                      f'{summary["flight_time_s"]:.0f}' if summary.get('flight_time_s') else '',
                      str(ratings.get('stress', ''))]
@@ -535,16 +562,8 @@ class SessionWindow(QMainWindow):
         lay.addWidget(self.flight_title)
         lay.addWidget(self.flight_sub)
         c, cl = card()
-        cl.addWidget(label(
-            '<b>Task.</b> Take off, fly through gates 1 to 8 in order and pass the slalom poles. Then deliver '
-            'the load: land on the yellow DROP pad in the farm yard, wait until DELIVERED shows (3 s), take off '
-            'and land on the H pad. Answer the radio and the alarms.<br><br>'
-            '<b>Keys.</b> T take off · L land · V first-person or chase view · '
-            'Space acknowledge · F mark target · 1, 2, 3 altitude band (below 3 m, 3 to 5 m, above 5 m)<br><br>'
-            '<b>Gamepad.</b> Options take off · Create land · Triangle view · Cross acknowledge · '
-            'Circle mark target · D-pad down, right, up altitude band<br><br>'
-            'The window closes by itself after landing. After a crash, R twice (gamepad: Square twice) '
-            'restarts the flight from the start pad. Esc twice ends a flight early.', wrap=True))
+        self.task_text = label('', wrap=True)
+        cl.addWidget(self.task_text)
         lay.addWidget(c)
         self.flight_status = label('', 'status', wrap=True)
         lay.addWidget(self.flight_status)
@@ -564,8 +583,10 @@ class SessionWindow(QMainWindow):
         p, f = self.participant, self.current
         total = len(p.flights)
         self.flight_title.setText(f'Flight {f.flight} of {total}')
-        phase = 'practice flight' if f.phase == 'practice' else f'measured flight · triplet {f.triplet}'
+        phase = {'drill': f'training · {f.title}', 'practice': f'training · practice flight {f.stage} of 4',
+                 'measured': f'measured flight · triplet {f.triplet}'}[f.phase]
         self.flight_sub.setText(f'Session {f.session} · {phase} · course {f.course.upper()}')
+        self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS)
         if self.sim_flight != f.flight:
             self._start_sim(f)
         self.show_page('flight')
@@ -605,6 +626,8 @@ class SessionWindow(QMainWindow):
         args = [sys.executable, '-u', str(EXPERIMENT / 'fly.py'), '--course', f.course, '--level', f.level,
                 '--participant', p.id, '--flight', str(f.flight), '--seed', str(f.seed),
                 '--folder', str(self.folder), '--phase', f.phase, '--session']
+        if f.stage is not None:
+            args += ['--stage', str(f.stage)]
         if f.triplet is not None:
             args += ['--triplet', str(f.triplet)]
         self.fly_log = open(self.folder / 'fly.log', 'w')
@@ -661,6 +684,10 @@ class SessionWindow(QMainWindow):
                 self._void('repeated after an early end')
                 self._show_flight()
                 return
+        if not f.rated:                 # a drill: no rating, the result at once, with the choice to fly it again
+            self.summary = summary
+            self._show_result()
+            return
         self._prewarm_next()
         self._show_rating(summary)
 
@@ -748,13 +775,38 @@ class SessionWindow(QMainWindow):
         cl.addWidget(self.result_text)
         lay.addWidget(c)
         lay.addStretch(1)
+        row = QHBoxLayout()
+        self.again_btn = button('Fly this drill again')
+        self.again_btn.clicked.connect(self._repeat_drill)
+        row.addWidget(self.again_btn)
+        row.addStretch(1)
         self.next_btn = button('Next flight', primary=True)
         self.next_btn.clicked.connect(self._next)
-        lay.addWidget(self.next_btn, alignment=Qt.AlignRight)
+        row.addWidget(self.next_btn)
+        lay.addLayout(row)
         return w
+
+    def _repeat_drill(self):
+        """The drill is flown again; the attempt just flown is kept with the suffix _repeated."""
+        self.folder.rename(self.folder.with_name(self.folder.name + '_repeated'))
+        self.participant.log(self.session, 'drill_repeated', flight=self.current.flight)
+        self._show_flight()
 
     def _show_result(self):
         s, f = self.summary, self.current
+        self.again_btn.setVisible(f.phase == 'drill')
+        if f.phase == 'drill':
+            self.result_title.setText(f'{f.title.capitalize()} done')
+            shown, right = s.get('distractions_presented', 0), s.get('distractions_success', 0)
+            lines = [f'Gates passed: {s["gates_passed"]}',
+                     f'Time: {s["flight_time_s"]:.0f} s' if s.get('flight_time_s') else '',
+                     f'Answered correctly: {right} of {shown}' if shown else '',
+                     ('Fly it again if the answers are not yet automatic; otherwise go on.' if shown
+                      else 'Fly it again if the controls are not yet comfortable; otherwise go on.')]
+            self.result_text.setText('<br>'.join(line for line in lines if line))
+            self.next_btn.setText('Next flight')
+            self.show_page('result')
+            return
         self.result_title.setText(f'Flight {f.flight} done')
         skipped = len(s.get('skipped_gates_instructed') or [])
         lines = [
@@ -774,6 +826,9 @@ class SessionWindow(QMainWindow):
         self.show_page('result')
 
     def _next(self):
+        if not self.current.rated and not (self.folder / 'done.json').exists():
+            (self.folder / 'done.json').write_text(json.dumps({'closed_at': time.time()}))
+            self.participant.log(self.session, 'drill_done', flight=self.current.flight)
         nxt = self.participant.next_flight(self.session)
         if nxt:
             self.current = nxt

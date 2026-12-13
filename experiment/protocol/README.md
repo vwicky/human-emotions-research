@@ -1,6 +1,6 @@
 # Flight protocol
 
-Decided 10 Dec 2026 together with the author. Implemented in [../session/protocol.py](../session/protocol.py) (plan, scales, results table) and [../session/app.py](../session/app.py) (session window).
+Decided 10 Dec 2026 together with the author; training and the course layout extended 13 Dec 2026. Implemented in [../session/protocol.py](../session/protocol.py) (plan, scales, results table) and [../session/app.py](../session/app.py) (session window).
 
 ## Design
 
@@ -8,12 +8,14 @@ The randomised unit is the flight. Measured flights come in triplets: easy, medi
 
 The four course variants (a to d, the same route length) rotate with the levels: triplet t flies level i on variant (t + i) mod 4, after a random relabelling of the variants and a random order of the triplets. Over four triplets every level is flown on every variant exactly once, so a variant cannot stand in for a level.
 
-| Plan | Practice flights | Measured flights | Sessions |
+| Plan | Training | Measured flights | Sessions |
 |---|---|---|---|
-| Main operator (the author) | 4 (flights 1 to 4) | 4 triplets, 12 flights | 2, on different days: practice + triplets 1 and 2, then triplets 3 and 4 |
-| Guest pilot (friends) | 4 | 2 triplets, 6 flights | 1 |
+| Main operator (the author) | 4 drills and 4 practice flights (flights 1 to 8) | 4 triplets, 12 flights | 2, on different days: training + triplets 1 and 2, then triplets 3 and 4 |
+| Guest pilot (friends) | 4 drills and 4 practice flights | 2 triplets, 6 flights | 1 |
 
-Practice flights run on easy, easy, medium and hard and introduce the distractions step by step (see [../distractions/README.md](../distractions/README.md)). They are logged and excluded from the analysis, so learning is not mistaken for load.
+Training (extended on 13 Dec 2026) has two steps. Four short drills on the easy course teach the controls and the responses one group at a time (flying, alarms, radio, targets), with hints on the screen and feedback after every answer; they have no ratings and can be flown again. Four practice flights (easy, medium, hard, hard) are full flights with ratings, with feedback only after an error (see [../distractions/README.md](../distractions/README.md), section 3b). Training may rise in difficulty step by step because it is not analysed: it is logged and excluded, so learning is not mistaken for load. The measured flights keep the random order inside each triplet; a fixed order from easy to hard would rise together with fatigue and practice and could not be told apart from them.
+
+All levels fly the same route (decided 13 Dec 2026): a level changes the gate opening, with it the barn doors and the alley, the wind and the number of events, but not the number of gates or the length of the route, so errors and ratings compare directly across levels.
 
 The flight order is drawn once when the participant's plan is created and stored in `plan.json` with its seed, so it can be shown and checked later.
 
@@ -22,11 +24,11 @@ The flight order is drawn once when the participant's plan is created and stored
 0. Camera check: live picture of the built-in camera with the face found, its size and brightness. The camera is chosen by name; the computer's own camera is used, not a phone (an iPhone nearby appears as a Continuity Camera and may even come first in OpenCV's numbering).
 1. Sleepiness, Karolinska Sleepiness Scale (KSS, 1 to 9).
 2. Rest recording: 2 minutes sitting still in front of a fixation cross. It gives a personal baseline for the webcam signals (pulse, face). The experimenter can cut it short with Esc; that is logged.
-3. Flights. Before each flight the window shows the task and the keys, but not the level. The pilot window opens, the pilot takes off, flies gates 1 to 8 in order and the slalom, delivers the load in the farm yard (lands within 4 m of the DROP pad and stays 3 s on the ground, then takes off again) and lands on the H pad. PX4's own disarm after landing is switched off (COM_DISARM_LAND 0) so the delivery landing does not end the flight; the pilot window ends the flight 3 s after a landing anywhere else (30 s more are allowed in the yard after the delivery; the banner counts them down and names the keys W and T) and closes by itself.
-4. After each flight, before any score is shown: a stress rating (0 to 100) and the six raw NASA-TLX scales (0 to 100 in steps of 5). The scales start without a handle, so no middle value is suggested. Then the flight's scores are shown.
+3. Flights. Before each flight the window shows the task and the keys, but not the level. The pilot window opens, the pilot takes off, flies gates 1 to 12 in order (gate 4 inside a barn that is flown through from door to door, the slalom, gate 9 in an alley between two sheds), delivers the load in the farm yard (lands within 4 m of the DROP pad and stays 3 s on the ground, then takes off again) and lands on the H pad. PX4's own disarm after landing is switched off (COM_DISARM_LAND 0) so the delivery landing does not end the flight; the pilot window ends the flight 3 s after a landing anywhere else (30 s more are allowed in the yard after the delivery; the banner counts them down and names the keys W and T) and closes by itself.
+4. After each practice and measured flight, before any score is shown: a stress rating (0 to 100) and the six raw NASA-TLX scales (0 to 100 in steps of 5). The scales start without a handle, so no middle value is suggested. Then the flight's scores are shown.
 5. KSS again at the end.
 
-Timing: a flight takes about 1.5 to 2.5 minutes, the rating about 40 s. Each flight gets a fresh simulator on its own world (started in about 25 s); the next world starts while the pilot rates, so a flight cycle takes about 3 to 4 minutes. Session 1 of the main plan takes about 45 minutes, session 2 about 25, the guest session about 45.
+Timing (second course layout, to be confirmed by the first full session): a drill takes 1 to 2 minutes, a flight about 3 minutes, the rating about 40 s. Each flight gets a fresh simulator on its own world (started in about 25 s); the next world starts while the pilot rates, so a flight cycle takes about 4 to 5 minutes. Session 1 of the main plan (training and two triplets) takes about 55 to 60 minutes, session 2 about 30, the guest session about 55 to 60.
 
 ## Video
 
@@ -51,9 +53,9 @@ Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s wi
 | `plan.json` | plan, seed, consent confirmation |
 | `session_<n>.jsonl` | session events on the host clock: start, camera check, KSS, video start and end, rest start and end, flight start and end, ratings, void attempts |
 | `session_<n>_<time>.mkv`, `..._frames.csv` | session video and the time of every frame |
-| `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl`, `distractions.csv`, `summary.json`, `ratings.json`, `fly.log` |
+| `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl`, `distractions.csv`, `summary.json`, `ratings.json` (a drill: `done.json` instead), `fly.log` |
 | `logs/sim_f<NN>.log` | PX4 and Gazebo output for the flight |
-| `flights.csv` | one row per flown flight: plan, error measures, distraction results, stress, TLX, KSS of the session; the input of the analysis |
+| `flights.csv` | one row per flown practice or measured flight: plan, error measures, distraction results, stress, TLX, KSS of the session; the input of the analysis |
 
 ## Scales
 

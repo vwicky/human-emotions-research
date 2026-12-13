@@ -16,6 +16,7 @@ Python package `opstate` (environment: `uv sync` in this folder) for the method 
 | `opstate.extract.ubfc` | check of the pulse pipeline on UBFC-rPPG (windows kept for the quality-gate study) |
 | `opstate.extract.pulse_gate` | quality gate study for the pulse: error against coverage, window length, transfer to unseen subjects |
 | `opstate.extract.session` | extraction of all webcam signals from a session video, per frame, per second and per segment |
+| `opstate.report` | local HTML report of a user's recordings: flights, webcam signals over time, flight map, control statistics, face preview clips |
 | `opstate.train`, `opstate.models` | training of own models (kept as a possible extension; not used, decision A6 in notes/05) |
 
 Data (`data/`, not in git): `data/raw` holds the datasets (FER2013 + FER+ labels, KDEF, RAVDESS, UBFC-rPPG), `data/models` the downloaded and converted models, `data/processed` caches and fitted classifiers.
@@ -43,3 +44,9 @@ Extract the webcam signals of a participant's sessions (about a third of the vid
     uv run python -m opstate.extract.session ../recordings/P00
 
 Output per session video in `recordings/<participant>/extract/<video>/`: `frames.parquet`, `mesh.npy`, `pose.parquet`, `emotions.parquet` (ViT and mini-Xception), `pulse.parquet`, `signals.parquet`, `segments.csv` (see the module docstring).
+
+Report of a user's recordings (after the extraction, or before it for the flight data only):
+
+    uv run python -m opstate.report ../recordings/<user> --open
+
+Output in `recordings/<user>/report/`: `index.html` (opens from the disk, no network, light theme), `data/` (one script per recording) and `clips/` (face preview per rest and flight: H.264, 320 px, 10 frames/s, with the face mesh from `mesh.npy`). The first run reads every session video once from the start (the FFV1 files cannot be searched by frame), about 6 minutes for a one-hour session by estimate; later runs keep the clips that are up to date. `--no-clips` skips the videos. The page lists what is missing (no extraction, no ratings, an older course layout) instead of guessing. It shows a face and answers: it stays local and is not shared without the person's consent. The session window starts the extraction and the report with one button.

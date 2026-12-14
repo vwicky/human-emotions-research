@@ -50,3 +50,20 @@ def test_rank_correlation():
     strata = np.array(["a", "a", "a", "b", "b", "b"])
     assert stats.rank_correlation(x, y) > 0
     assert stats.rank_correlation(x, y, strata) == 0
+
+
+def test_lead_moves_the_slot_away_from_the_signals():
+    s = stats.samples(seconds(), look_ahead=2, lead=2).set_index("sec")
+    # the hit at second 30 lies 2 to 4 s after the moments 27 and 28 only
+    assert [bool(s.loc[t, "hit"]) for t in (26, 27, 28, 29, 30)] == [False, True, True, False, False]
+    assert s.loc[27, "stick_rate"] == np.mean([22, 23, 24, 25, 26])
+    # at the moments 29 and 30 the hit falls into the seconds of the lead: they are left out
+    assert s.loc[28, "clean"] and not s.loc[29, "clean"] and not s.loc[30, "clean"]
+
+
+def test_warning_scores():
+    y = np.array([True, True, False, False, False])
+    warn = np.array([True, False, True, False, False])
+    scores = stats.warning_scores(y, warn)
+    assert scores["precision"] == 0.5 and scores["recall"] == 0.5 and scores["f1"] == 0.5
+    assert scores["accuracy"] == 0.6

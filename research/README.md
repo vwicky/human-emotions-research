@@ -17,6 +17,7 @@ Python package `opstate` (environment: `uv sync` in this folder) for the method 
 | `opstate.extract.pulse_gate` | quality gate study for the pulse: error against coverage, window length, transfer to unseen subjects |
 | `opstate.extract.session` | extraction of all webcam signals from a session video, per frame, per second and per segment |
 | `opstate.report` | local HTML report of a user's recordings: flights, webcam signals over time, flight map, control statistics, face preview clips |
+| `opstate.analysis` | signals before an error against the error: correlations, a regression tested on unseen flights, five figures for the report |
 | `opstate.train`, `opstate.models` | training of own models (kept as a possible extension; not used, decision A6 in notes/05) |
 
 Data (`data/`, not in git): `data/raw` holds the datasets (FER2013 + FER+ labels, KDEF, RAVDESS, UBFC-rPPG), `data/models` the downloaded and converted models, `data/processed` caches and fitted classifiers.
@@ -50,3 +51,9 @@ Report of a user's recordings (after the extraction, or before it for the flight
     uv run python -m opstate.report ../recordings/<user> --open
 
 Output in `recordings/<user>/report/`: `index.html` (opens from the disk, no network, light theme), `data/` (one script per recording) and `clips/` (face preview per rest and flight: H.264, 320 px, 10 frames/s, with the face mesh from `mesh.npy`). The first run reads every session video once from the start (the FFV1 files cannot be searched by frame), about 6 minutes for a one-hour session by estimate; later runs keep the clips that are up to date. `--no-clips` skips the videos. The page lists what is missing (no extraction, no ratings, an older course layout) instead of guessing. It shows a face and answers: it stays local and is not shared without the person's consent. The session window starts the extraction and the report with one button.
+
+Signals against errors (after the extraction; attempts without video give the control and drone signals only):
+
+    uv run python -m opstate.analysis ../recordings/<user> [more users]
+
+Output in `results/operator/<users>/`: `en/` and `uk/` with `fig1_heatmap.png` (signals against kinds of errors), `fig2_ranking.png` (signals ranked by their correlation with a coming hit), `fig3_around_hit.png` (signals from 10 s before to 8 s after a hit), `fig4_regression.png` (risk of a hit predicted on unseen flights: predicted against observed, residuals, look-ahead, sources compared) and `fig5_flights.png` (errors of a flight against its ratings), the tables behind them (`signals.csv`, `models.csv`, `horizons.csv`) and `summary.json`. A moment of a flight takes its signals from the 5 s before it and its errors from the 3 s after it; moments with an error in the 9 s before are left out, so the reaction to an earlier error is not counted as a sign of the next one. Intervals are bootstraps over flight attempts; models are tested on attempts they were not fitted on. The method and its limits are in notes/08 (14 Dec 2026).

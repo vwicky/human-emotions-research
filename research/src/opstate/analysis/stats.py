@@ -44,8 +44,13 @@ BOOTSTRAPS = 1000
 
 
 def samples(seconds: pd.DataFrame, look_back: int = LOOK_BACK, look_ahead: int = LOOK_AHEAD,
-            guard: int = GUARD) -> pd.DataFrame:
-    """One row per moment of every attempt whose errors are known (see the module text)."""
+            guard: int = GUARD, lead: int = 0) -> pd.DataFrame:
+    """One row per moment of every attempt whose errors are known (see the module text).
+
+    lead: seconds between the moment and the slot in which the error is looked for. The signals
+    still end at the moment, so the error comes `lead` to `lead + look_ahead` seconds after the last
+    signal. A moment is clean only if the seconds of the lead are free of errors too: the error in
+    the slot is then the first one after the signals."""
     parts = []
     for (user, attempt), g in seconds[seconds.errors_known].groupby(["user", "attempt"], sort=False):
         g = g.reset_index(drop=True)
@@ -53,8 +58,10 @@ def samples(seconds: pd.DataFrame, look_back: int = LOOK_BACK, look_ahead: int =
             continue
         x = g[SIGNALS].rolling(look_back, min_periods=max(1, int(look_back * 0.7))).mean().shift(1)
         x["clean"] = g.error.rolling(look_back + guard, min_periods=1).sum().shift(1) == 0
-        for outcome in OUTCOMES:                                    # seconds t .. t + look_ahead - 1
-            ahead = g[outcome][::-1].rolling(look_ahead, min_periods=look_ahead).sum()[::-1]
+        if lead:                                                    # no error in seconds t .. t + lead - 1 either
+            x["clean"] &= g.error[::-1].rolling(lead, min_periods=1).sum()[::-1] == 0
+        for outcome in OUTCOMES:                                    # seconds t + lead .. t + lead + look_ahead - 1
+            ahead = g[outcome][::-1].rolling(look_ahead, min_periods=look_ahead).sum()[::-1].shift(-lead)
             x[outcome] = (ahead > 0).astype(float).where(ahead.notna())      # no value when the flight ends first
             x[f"{outcome}_now"] = g[outcome] > 0                         # it happens in the first second
         x.insert(0, "user", user)
@@ -155,6 +162,64 @@ def held_out(s: pd.DataFrame, columns: list[str], outcome: str = "hit") -> np.nd
         keep = np.isfinite(x[train]).any(axis=0)                   # a column with no value in the training part
         risk[test] = model().fit(x[train][:, keep], y[train]).predict_proba(x[test][:, keep])[:, 1]
     return risk
+
+
+def best_threshold(risk: np.ndarray, y: np.ndarray) -> float:
+    """The risk from which a warning gives the highest F1 on these samples."""
+    best, at = -1.0, 0.5
+    for cut in np.unique(np.quantile(risk, np.linspace(0.5, 0.99, 50))):
+        warn = risk >= cut
+        hits = (warn & y).sum()
+        f1 = 2 * hits / (warn.sum() + y.sum()) if hits else 0.0
+        if f1 > best:
+            best, at = f1, float(cut)
+    return at
+
+
+def held_out_warnings(s: pd.DataFrame, columns: list[str], outcome: str = "hit") -> tuple[np.ndarray, np.ndarray]:
+    """Like held_out, and a yes/no warning for every sample: the risk is at or above the threshold
+    that gave the best F1 on the attempts the model was fitted on."""
+    x, y, groups = s[columns].to_numpy(dtype=float), s[outcome].to_numpy(dtype=bool), s.group.to_numpy()
+    risk, warn = np.full(len(s), np.nan), np.zeros(len(s), dtype=bool)
+    for train, test in LeaveOneGroupOut().split(x, y, groups):
+        if y[train].all() or not y[train].any():
+            continue
+        keep = np.isfinite(x[train]).any(axis=0)
+        m = model().fit(x[train][:, keep], y[train])
+        risk[test] = m.predict_proba(x[test][:, keep])[:, 1]
+        warn[test] = risk[test] >= best_threshold(m.predict_proba(x[train][:, keep])[:, 1], y[train])
+    return risk, warn
+
+
+def warning_scores(y: np.ndarray, warn: np.ndarray) -> dict:
+    """Precision, recall, F1, plain and balanced accuracy of yes/no warnings."""
+    hit, miss, false, quiet = (warn & y).sum(), (~warn & y).sum(), (warn & ~y).sum(), (~warn & ~y).sum()
+    precision = hit / (hit + false) if hit + false else 0.0
+    recall = hit / (hit + miss) if hit + miss else 0.0
+    return {"precision": float(precision), "recall": float(recall),
+            "f1": float(2 * precision * recall / (precision + recall)) if precision + recall else 0.0,
+            "accuracy": float((hit + quiet) / len(y)),
+            "balanced_accuracy": float((recall + (quiet / (quiet + false) if quiet + false else 0.0)) / 2)}
+
+
+def window_scores(seconds: pd.DataFrame, look_back: int, look_ahead: int, lead: int, models=MODELS,
+                  outcome: str = "hit", n: int = 300) -> list[dict]:
+    """Scores on held-out attempts of each set of predictors for one choice of the three windows."""
+    s = samples(seconds, look_back, look_ahead, lead=lead)
+    s = s[s.clean & s.has_face].reset_index(drop=True)
+    y, groups = s[outcome].to_numpy(dtype=bool), s.group.to_numpy()
+    share = float(y.mean())
+    rows = []
+    for name, columns in models.items():
+        risk, warn = held_out_warnings(s, columns, outcome)
+        auc_low, auc_high = interval(bootstrap(groups, lambda i, r=risk: auc(r[i], y[i]), n))
+        f1_low, f1_high = interval(bootstrap(groups, lambda i, w=warn: warning_scores(y[i], w[i])["f1"], n))
+        rows.append({"look_back": look_back, "lead": lead, "look_ahead": look_ahead, "model": name,
+                     "moments": len(s), "before_a_hit": int(y.sum()), "share": share,
+                     "auc": auc(risk, y), "auc_low": auc_low, "auc_high": auc_high,
+                     **warning_scores(y, warn), "f1_low": f1_low, "f1_high": f1_high,
+                     "f1_always_warn": 2 * share / (1 + share), "accuracy_never_warn": 1 - share})
+    return rows
 
 
 def model_scores(s: pd.DataFrame, outcome: str = "hit", models=MODELS, n: int = BOOTSTRAPS) -> tuple[pd.DataFrame, dict]:

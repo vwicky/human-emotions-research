@@ -23,6 +23,46 @@ from opstate.analysis.figures import Figures
 from opstate.analysis.table import ERRORS, user_seconds
 from opstate.paths import RESULTS
 
+MEASURES = ("auc", "f1", "precision", "recall", "balanced_accuracy", "accuracy")
+
+
+def write_tables(shared: dict, out: Path) -> None:
+    """The tables behind the figures as CSV, and the two comparisons of windows as one Markdown file."""
+    shared["signals"].to_csv(out / "signals.csv", index=False)
+    shared["models"][0].to_csv(out / "models.csv", index=False)
+    shared["lead_signals"].to_csv(out / "signals_by_lead.csv", index=False)
+    text = ["# Prediction of a hit by window\n",
+            "Scores on flight attempts the model was not fitted on. The hit is looked for in a slot of "
+            f"{shared['lead_models'].look_ahead.iloc[0]} s; moments with an error before the slot are left out. "
+            "F1 uses a warning threshold chosen on the fitting attempts. AUC: 0.5 is chance. "
+            "The last columns are the F1 of a warning given all the time and the accuracy of never warning.\n"]
+    for key, title, name in (("lead", "By time from the last signal to the hit", "lead_models"),
+                             ("look_back", "By seconds of signal used", "back_models")):
+        table = shared[name]
+        table.to_csv(out / f"{name}.csv", index=False)
+        models = list(dict.fromkeys(table.model))
+        for measure in ("auc", "f1"):
+            wide = table.pivot(index=key, columns="model", values=measure)[models]
+            first = table.groupby(key)[["moments", "before_a_hit", "f1_always_warn", "accuracy_never_warn"]].first()
+            unit = "s to the hit" if key == "lead" else "s of signal"
+            text.append(f"\n## {title}: {measure.upper()}\n")
+            text.append(f"| {unit} | moments | before a hit | " + " | ".join(models) + " | always warn F1 | never warn accuracy |")
+            text.append("|" + "---|" * (len(models) + 5))
+            for value, row in wide.iterrows():
+                slot = f"{value} to {value + table.look_ahead.iloc[0]}" if key == "lead" else str(value)
+                text.append(f"| {slot} | {int(first.moments[value])} | {int(first.before_a_hit[value])} | "
+                            + " | ".join(f"{v:.2f}" for v in row) + f" | {first.f1_always_warn[value]:.2f} | "
+                            f"{first.accuracy_never_warn[value]:.2f} |")
+        best = table[table.model == "all"]
+        text.append(f"\n## {title}: all signals together, every measure\n")
+        text.append(f"| {'s to the hit' if key == 'lead' else 's of signal'} | " + " | ".join(MEASURES) + " |")
+        text.append("|" + "---|" * (len(MEASURES) + 1))
+        for row in best.itertuples():
+            value = getattr(row, key)
+            slot = f"{value} to {value + row.look_ahead}" if key == "lead" else str(value)
+            text.append(f"| {slot} | " + " | ".join(f"{getattr(row, m):.2f}" for m in MEASURES) + " |")
+    (out / "tables.md").write_text("\n".join(text) + "\n")
+
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m opstate.analysis", description=__doc__.splitlines()[0])
@@ -45,12 +85,13 @@ def main(argv=None) -> int:
                                                          known=("errors_known", "first"))
     print(f"{len(attempts)} attempts, {len(seconds) / 60:.1f} min; with face {attempts.face.sum()}; "
           f"errors known in {attempts.known.sum()}; errors {known[ERRORS].sum().to_dict()}")
-    numbers = {}
+    numbers, shared = {}, {}
     for lang in (("en", "uk") if args.lang == "both" else (args.lang,)):
-        figures = Figures(seconds, ratings, out / lang, lang, args.bootstraps)
+        figures = Figures(seconds, ratings, out / lang, lang, args.bootstraps, shared)
         for path in figures.all():
             print(" ", path)
         numbers = figures.numbers
+    write_tables(shared, out)
     clean = stats.samples(seconds)
     clean = clean[clean.clean]
     summary = {

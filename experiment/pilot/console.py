@@ -43,7 +43,10 @@ KEY_ACTIONS = {pygame.K_SPACE: 'ack', pygame.K_f: 'spot',
 PAD_ACTIONS = {pygame.CONTROLLER_BUTTON_A: 'ack', pygame.CONTROLLER_BUTTON_B: 'spot',
                pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: 'ack', pygame.CONTROLLER_BUTTON_LEFTSHOULDER: 'spot',
                pygame.CONTROLLER_BUTTON_DPAD_DOWN: 'band1', pygame.CONTROLLER_BUTTON_DPAD_RIGHT: 'band2',
-               pygame.CONTROLLER_BUTTON_DPAD_UP: 'band3'}
+               pygame.CONTROLLER_BUTTON_DPAD_UP: 'band3',
+               # LEFT answers like DOWN: in the first full session the pad reported LEFT 28 times and DOWN
+               # once while the pilot meant DOWN, and every one of those answers was lost
+               pygame.CONTROLLER_BUTTON_DPAD_LEFT: 'band1'}
 PAD_BUTTONS = {pygame.CONTROLLER_BUTTON_A: 'A', pygame.CONTROLLER_BUTTON_B: 'B', pygame.CONTROLLER_BUTTON_X: 'X',
                pygame.CONTROLLER_BUTTON_Y: 'Y', pygame.CONTROLLER_BUTTON_BACK: 'View',
                pygame.CONTROLLER_BUTTON_GUIDE: 'Home', pygame.CONTROLLER_BUTTON_START: 'Menu',
@@ -520,7 +523,7 @@ class Console:
                          ('Space acknowledge    F mark target    1 2 3 altitude band', self.small, FG),
                          ('V view    Enter full screen    M sound    R R restart    Esc Esc end flight    H hide', self.small, FG),
                          ('PAD  left stick climb/turn   right stick fly   Menu take off   View land', self.small, FG),
-                         ('     RB/A acknowledge   LB/B mark target   D-pad 1 2 3 band   Y view   X X restart', self.small, FG)],
+                         ('     RB/A acknowledge   LB/B mark target   D-pad down/left, right, up: band 1 2 3   Y view   X X restart', self.small, FG)],
                         (16, h - 16), anchor='bottomleft', alpha=190)
         else:
             self._lines([('H  keys', self.small, DIM)], (16, h - 16), anchor='bottomleft', alpha=110, pad=8)

@@ -14,11 +14,12 @@ BG, FG, DIM, ACCENT = (18, 20, 24), (230, 232, 236), (120, 124, 132), (80, 170, 
 BUTTONS = [('A', pygame.CONTROLLER_BUTTON_A), ('B', pygame.CONTROLLER_BUTTON_B),
            ('X', pygame.CONTROLLER_BUTTON_X), ('Y', pygame.CONTROLLER_BUTTON_Y),
            ('View', pygame.CONTROLLER_BUTTON_BACK), ('Menu', pygame.CONTROLLER_BUTTON_START),
-           ('D-down', pygame.CONTROLLER_BUTTON_DPAD_DOWN), ('D-right', pygame.CONTROLLER_BUTTON_DPAD_RIGHT),
+           ('D-down', pygame.CONTROLLER_BUTTON_DPAD_DOWN), ('D-left', pygame.CONTROLLER_BUTTON_DPAD_LEFT),
+           ('D-right', pygame.CONTROLLER_BUTTON_DPAD_RIGHT),
            ('D-up', pygame.CONTROLLER_BUTTON_DPAD_UP), ('LB', pygame.CONTROLLER_BUTTON_LEFTSHOULDER),
            ('RB', pygame.CONTROLLER_BUTTON_RIGHTSHOULDER)]
 ROLE = {'A': 'acknowledge', 'B': 'mark target', 'X': 'restart (twice)', 'Y': 'switch view',
-        'View': 'land', 'Menu': 'take off', 'D-down': 'band 1', 'D-right': 'band 2', 'D-up': 'band 3',
+        'View': 'land', 'Menu': 'take off', 'D-down': 'band 1', 'D-left': 'band 1', 'D-right': 'band 2', 'D-up': 'band 3',
         'RB': 'acknowledge', 'LB': 'mark target'}
 
 

@@ -51,11 +51,11 @@ ALT_BANDS = [(-math.inf, 3.0), (3.0, 5.0), (5.0, math.inf)]   # answer keys 1, 2
 # Coaching texts: what happened and what answers it; {ack}, {spot}, {bands} name the buttons of the
 # device in use (gamepad or keyboard).
 BUTTONS = {
-    'pad': {'ack': 'RB', 'spot': 'LB', 'bands': 'D-pad  DOWN below 3 m   RIGHT 3 to 5 m   UP above 5 m',
+    'pad': {'ack': 'RB', 'spot': 'LB', 'bands': 'D-pad  DOWN or LEFT below 3 m   RIGHT 3 to 5 m   UP above 5 m',
             'band': ('D-pad DOWN', 'D-pad RIGHT', 'D-pad UP'), 'land': 'View button',
             'takeoff': 'the Menu button (three lines)', 'land_long': 'the View button (two squares)',
             'climb': 'Left stick', 'fly': 'Right stick', 'view': 'Y', 'restart': 'X twice',
-            'band_long': 'the D-pad (the cross on the left side): DOWN if ALT is below 3 m, RIGHT if it is '
+            'band_long': 'the D-pad (the cross on the left side): DOWN (or LEFT) if ALT is below 3 m, RIGHT if it is '
                          '3 to 5 m, UP if it is above 5 m. Example: ALT 4.2 m, press RIGHT'},
     'keys': {'ack': 'SPACE', 'spot': 'F', 'bands': 'keys  1 below 3 m   2 3 to 5 m   3 above 5 m',
              'band': ('key 1', 'key 2', 'key 3'), 'land': 'L',

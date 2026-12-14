@@ -47,3 +47,5 @@ Update 10 Dec 2026 (third): B4, B6 and the phone-app experiment decided. All sur
 | No. | Question | Recommendation |
 |---|---|---|
 | D1 | The deadline is about 13 Dec 2026. Three research tracks, the app, the session experiment and the report do not all fit at full depth. Which track is the deep one and which are kept short? | settled 10 Dec: the date is not binding, the work follows the agreed plan |
+
+Update 14 Dec 2026: the phone-app pulse experiment and the SWELL-KW offline test (C5) with keyboard and mouse logging outside the flights (C4) are dropped by the author's decision; SWELL-KW stays in the review. Still to do: the pulse test with a lamp in front of the face (notes/08, 14 Dec).

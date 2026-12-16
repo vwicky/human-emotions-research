@@ -44,7 +44,7 @@ Timing (second course layout, to be confirmed by the first full session): a dril
 
 ## Video
 
-The whole session is recorded from the start of the rest to the last KSS as silent, lossless video: FFV1 in Matroska, 640x480, 30 frames/s, the format of the UBFC-rPPG data the pulse methods are compared on. Lossless, because codec compression is one of the main threats to the pulse from the face (notes/surveys/pulse-accuracy.md). Every frame is stamped with the host clock on arrival and listed in `<video>_frames.csv` (frame, capture number, host time); the frame rate written in the file header is nominal, the real times are in the list. The flights, the rest and the ratings are cut from the video with the times in `session_<n>.jsonl`. No signal is computed during the session; all are extracted afterwards, so the methods can be compared and re-run and the simulator keeps its speed.
+Each session has one silent, lossless video that holds the rest and the flights; between them the recording is paused, so the rating pages and any break add nothing to the file (changed 16 Dec 2026; before that the whole session was recorded from the start of the rest to the last KSS). The format is FFV1 in Matroska, 640x480, 30 frames/s, the format of the UBFC-rPPG data the pulse methods are compared on. Lossless, because codec compression is one of the main threats to the pulse from the face (notes/surveys/pulse-accuracy.md). Every frame is stamped with the host clock on arrival and listed in `<video>_frames.csv` (frame, capture number, host time); the frame rate written in the file header is nominal, the real times are in the list. The pauses show as gaps in that list and as `video_pause` and `video_resume` in the session log. The flights and the rest are cut from the video with the times in `session_<n>.jsonl`. No signal is computed during the session; all are extracted afterwards, so the methods can be compared and re-run and the simulator keeps its speed.
 
 Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s with the simulator flying, no frame lost, about 0.4 GB per minute (about 18 GB for a 45-minute session), a fifth of one CPU core for the encoder.
 
@@ -65,7 +65,7 @@ Measured on 10 Dec 2026 with the MacBook Pro camera: 30.0 frames/s over 337 s wi
 | File | Content |
 |---|---|
 | `plan.json` | plan, seed, consent confirmation |
-| `session_<n>.jsonl` | session events on the host clock: start, camera check, KSS, video start and end, rest start and end, flight start and end, ratings, void attempts |
+| `session_<n>.jsonl` | session events on the host clock: start, camera check, KSS, video start, pause, resume and end, rest start and end, flight start and end, ratings, void attempts |
 | `session_<n>_<time>.mkv`, `..._frames.csv` | session video and the time of every frame |
 | `<time>_f<NN>_<course>_<level>/` | one flight attempt: `flight.json`, `telemetry.csv`, `events.jsonl` (with every gamepad button and keyboard key as a `button` event), `distractions.csv`, `summary.json`, `ratings.json` (a drill or free flight: `done.json` instead), `fly.log` |
 | `consent.json`, `session_<n>_questionnaire.json` | the consent of the user; the answers after the session |

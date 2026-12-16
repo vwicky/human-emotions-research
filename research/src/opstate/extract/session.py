@@ -228,7 +228,10 @@ def signals(out: Path) -> pd.DataFrame:
         # how much the gaze moves inside the second (scanning against staring)
         "gaze_dispersion": np.sqrt(g.gaze_h.var() + g.gaze_v.var()),
     })
-    sig["perclos_60s"] = sig.eyes_closed.rolling(60, min_periods=30).mean()
+    # over the last 60 s of the clock, not the last 60 rows: the video is paused between flights
+    # (16 Dec 2026), so seconds are missing and a window must not reach into the flight before
+    clock = range(int(sig.index.min()), int(sig.index.max()) + 1)
+    sig["perclos_60s"] = sig.eyes_closed.reindex(clock).rolling(60, min_periods=30).mean().reindex(sig.index)
 
     if len(pose) and "p11_x" in pose:
         # shoulders only: at a laptop camera the hands are below the frame (visibility about 0.1)

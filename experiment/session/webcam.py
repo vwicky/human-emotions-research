@@ -1,8 +1,10 @@
 """Webcam capture for a session: lossless video (FFV1, 640x480, 30 fps) and a time for every frame.
 
-Decided 10 Dec 2026: the whole session is recorded from the start of the rest to the last
-sleepiness rating, losslessly, because codec compression is one of the main threats to the pulse
-signal from the face (notes/surveys/pulse-accuracy.md); all signals are extracted afterwards.
+Decided 10 Dec 2026: the video is lossless, because codec compression is one of the main threats to
+the pulse signal from the face (notes/surveys/pulse-accuracy.md); all signals are extracted
+afterwards. Changed 16 Dec 2026: one file per session as before, but frames are written only during
+the rest and the flights; between them the recording is paused (pause_recording, resume_recording),
+so a break of any length adds nothing to the file. The pauses show as gaps in the frame times.
 
 Two threads: the capture thread reads frames and stamps them with the host clock on arrival
 (the clock of the flight logs); the writer thread encodes them, so a slow encode never delays
@@ -32,6 +34,7 @@ class Webcam:
         self.count = 0
         self.times = []                  # arrival times of the last frames, for the rate
         self.queue = None
+        self.paused = False              # recording, but no frames are written (between flights)
         self.writer_thread = None
         self.stats = None
 
@@ -63,7 +66,7 @@ class Webcam:
                 self.latest = (frame, now, self.count)
                 self.times = (self.times + [now])[-60:]
             q = self.queue
-            if q is not None:
+            if q is not None and not self.paused:
                 try:
                     q.put_nowait((self.count, now, frame))
                 except queue.Full:
@@ -92,7 +95,10 @@ class Webcam:
         writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter_fourcc(*FOURCC), FPS, (WIDTH, HEIGHT))
         if not writer.isOpened():
             raise RuntimeError(f'cannot write {video_path}')
-        self.stats = {'file': str(video_path), 'frames': 0, 'dropped': 0, 'started': time.time()}
+        self.stats = {'file': str(video_path), 'frames': 0, 'dropped': 0, 'started': time.time(),
+                      'recorded_s': 0.0, 'pauses': 0}
+        self.paused = False
+        self._span = time.time()            # start of the stretch being written
         q = queue.Queue(maxsize=QUEUE_FRAMES)
         self.writer_thread = threading.Thread(target=self._write, args=(q, writer, frames_path), daemon=True)
         self.writer_thread.start()
@@ -114,23 +120,49 @@ class Webcam:
                     fh.flush()                  # a crash loses at most a second of frame times
         writer.release()
 
+    def pause_recording(self):
+        """Stops writing frames and keeps the file open. True if the recording was running."""
+        if self.queue is None or self.paused:
+            return False
+        self.paused = True
+        self.stats['recorded_s'] += time.time() - self._span
+        self.stats['pauses'] += 1
+        return True
+
+    def resume_recording(self):
+        """Writes frames again after a pause. True if the recording was paused."""
+        if self.queue is None or not self.paused:
+            return False
+        self._span = time.time()
+        self.paused = False
+        return True
+
     def stop_recording(self):
         """Finishes the file and returns the recording statistics (None if not recording)."""
         q = self.queue
         if q is None:
             return None
+        if not self.paused:
+            self.stats['recorded_s'] += time.time() - self._span
+        self.paused = False
         self.queue = None
         q.put(None)                         # waits for the encoder to empty the queue
         self.writer_thread.join()
         s = self.stats
         s['ended'] = time.time()
         s['duration_s'] = round(s['ended'] - s['started'], 1)
-        s['mean_fps'] = round(s['frames'] / s['duration_s'], 2) if s['duration_s'] else 0
+        s['recorded_s'] = round(s['recorded_s'], 1)         # without the pauses
+        s['mean_fps'] = round(s['frames'] / s['recorded_s'], 2) if s['recorded_s'] else 0
         return s
 
     @property
     def recording(self):
+        """A file is open (frames are written only while it is not paused)."""
         return self.queue is not None
+
+    @property
+    def writing(self):
+        return self.queue is not None and not self.paused
 
 
 # ---------------------------------------------------------------- camera list

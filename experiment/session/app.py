@@ -710,8 +710,7 @@ class SessionWindow(QMainWindow):
             self.cam = None
         self.participant.log(self.session, 'camera_check', **info)
         if self.free:                       # no sleepiness rating and no rest before a free flight
-            self._start_video()
-            self._show_flight()
+            self._show_flight()             # the video starts with the flight
             return
         self._ask_kss('start')
 
@@ -762,7 +761,7 @@ class SessionWindow(QMainWindow):
         rest = self.participant.rest_s
         self.rest_end = time.time() + rest
         self.rest_view.remaining = rest
-        self._start_video()
+        self._record(True)
         self.participant.log(self.session, 'rest_start', duration_s=rest)
         self.show_page('rest')
         self.showFullScreen()
@@ -774,6 +773,19 @@ class SessionWindow(QMainWindow):
         base = self.participant.dir / f'session_{self.session}_{stamp}'
         self.cam.start_recording(base.with_suffix('.mkv'), base.parent / f'{base.name}_frames.csv')
         self.participant.log(self.session, 'video_start', file=base.name + '.mkv')
+
+    def _record(self, on):
+        """The camera writes frames during the rest and the flights only (16 Dec 2026). Between them
+        the file stays open and paused, so waiting on a page adds nothing to the video."""
+        cam = self.cam
+        if cam is None:
+            return
+        if on and not cam.recording:
+            self._start_video()
+        elif on and cam.resume_recording():
+            self.participant.log(self.session, 'video_resume')
+        elif not on and cam.pause_recording():
+            self.participant.log(self.session, 'video_pause')
 
     def _stop_video(self):
         if self.cam is None:
@@ -787,6 +799,7 @@ class SessionWindow(QMainWindow):
 
     def _rest_done(self):
         self.rest_end = None
+        self._record(False)
         self.participant.log(self.session, 'rest_end')
         self.showNormal()
         self._show_flight()
@@ -841,7 +854,8 @@ class SessionWindow(QMainWindow):
 
     def _update_flight_status(self):
         if self.fly is not None:
-            self.flight_status.setText('Триває політ. Вікно пілота відкрите.')
+            self.flight_status.setText('Триває політ. Вікно пілота відкрите.'
+                                       + ('   Камера записує.' if self.cam is not None and self.cam.writing else ''))
             self.fly_btn.setEnabled(False)
             self.repeat_btn.setEnabled(False)
             return
@@ -851,8 +865,8 @@ class SessionWindow(QMainWindow):
             'starting': f'Запуск симулятора ({time.time() - (self.sim.started or time.time()):.0f} с, '
                         'зазвичай близько 25 с; після зміни траси до 50 с) ...',
             'no_gcs': 'PX4 чекає на QGroundControl. Він відкриється сам.',
-            'ready': 'Готово.' + (f'   Камера записує, {self.cam.rate:.0f} кадрів/с.'
-                                  if self.cam is not None and self.cam.recording else ''),
+            'ready': 'Готово.' + (f'   Камера готова ({self.cam.rate:.0f} кадрів/с), запис іде лише під час польоту.'
+                                  if self.cam is not None else ''),
             'failed': f'Симулятор зупинився. Див. {self.sim.log_path.name} і натисніть «Перезапустити симулятор».',
         }[status]
         if status == 'no_gcs' and not qgc_running():
@@ -873,6 +887,7 @@ class SessionWindow(QMainWindow):
         if f.triplet is not None:
             args += ['--triplet', str(f.triplet)]
         self.fly_log = open(self.folder / 'fly.log', 'w')
+        self._record(True)
         env = dict(os.environ, GZ_IP='127.0.0.1')
         self.fly = subprocess.Popen(args, stdout=self.fly_log, stderr=subprocess.STDOUT, env=env,
                                     cwd=str(EXPERIMENT.parent))
@@ -884,6 +899,7 @@ class SessionWindow(QMainWindow):
         code = self.fly.returncode
         self.fly = None
         self.fly_log.close()
+        self._record(False)
         p, f = self.participant, self.current
         summary_path = self.folder / 'summary.json'
         summary = json.loads(summary_path.read_text()) if summary_path.exists() else None

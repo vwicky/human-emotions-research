@@ -525,8 +525,11 @@ def video_info(video: Path) -> dict:
     except Exception:           # noqa: BLE001
         times = np.array([])
     if len(times) > 1:
+        # frames per second while recording: the pauses between flights (gaps of over a second) do not count
+        steps = np.diff(times)
+        steps = steps[steps < 1.0]
         info.update(frame_times=times, frames=len(times), t0=float(times[0]), t1=float(times[-1]),
-                    rate=float((len(times) - 1) / max(times[-1] - times[0], 1e-9)))
+                    rate=float(len(steps) / max(steps.sum(), 1e-9)), recorded_s=float(steps.sum()))
     return info
 
 

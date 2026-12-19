@@ -2,7 +2,9 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy", "pillow"]
 # ///
-"""Generate the course textures and the Gazebo worlds (4 variants x 3 levels).
+"""Generate the course textures and the Gazebo worlds: the short route (variants a to d) here, the
+long route (variants e to h) in build_long.py, which uses the pieces of this file; 4 variants x 3
+levels each.
 
 Run: uv run experiment/sim/build_worlds.py   (after fetch_textures.py)
 Output: experiment/sim/models/course_assets/textures/*.png, meshes/*.obj and experiment/sim/worlds/*.sdf;
@@ -45,7 +47,7 @@ def make_textures():
     small_font = ImageFont.truetype(FONT, 120)
 
     # gate number panels
-    for i in range(1, len(course.BASE_GATES) + 1):
+    for i in range(1, max(len(course.BASE_GATES), len(course.LONG_GATES)) + 1):
         img = Image.new('RGB', (512, 360), (20, 24, 30))
         d = ImageDraw.Draw(img)
         d.rectangle([8, 8, 503, 351], outline=(255, 140, 0), width=14)
@@ -401,6 +403,15 @@ TRACK = [(71.0, 28.0), (48.0, 28.0), (40.0, 28.0), (31.0, 29.0), (25.5, 33.0), (
 TRACK_SPUR = [(40.0, 28.0), (40.0, 34.6)]   # to the south door of the barn on the route
 CLEAR_ROUTE, CLEAR_PAD = 8.0, 6.0           # m: nothing solid or tall closer to the route / a pad
 BASE_ROUTE = [(0.0, 0.0)] + [(x, y) for x, y, _ in course.BASE_GATES] + [course.DELIVERY, course.LANDING_PAD]
+PADS = [(0.0, 0.0), course.LANDING_PAD, course.DELIVERY]
+KEEP_OUT = []                               # (x, y, radius): buildings on the route that scenery keeps away from
+
+
+def use_route(points, pads, keep_out=()):
+    """The route that the clearance rules below refer to (base layout): the short one by default,
+    the long one while build_long.py builds its worlds."""
+    global BASE_ROUTE, PADS, KEEP_OUT
+    BASE_ROUTE, PADS, KEEP_OUT = list(points), list(pads), list(keep_out)
 
 # ground cover: material, metres per texture repeat, tint
 COVER = {'meadow': ('Grass004', 4.0, (1, 1, 1)), 'mown': ('Grass004', 4.0, (0.88, 0.93, 0.80)),
@@ -548,16 +559,43 @@ def make_sky_texture():
     fade = np.clip((-2.0 - elevation) / 3.0, 0, 1)[:, None, None]
     dome = pano[:rows] * (1 - fade) + woods * fade
     Image.fromarray(dome.astype(np.uint8)).save(ACG / SKY / f'{SKY}_dome.jpg', quality=92)
+    _make_grey_skies(dome, elevation)
     light = pano[:h // 2].sum(axis=2)
     return float(np.nonzero(light >= light.max() - 1)[1].mean() / w)
 
 
-def sky_model(sun_u):
+# cloud cover of the grey skies: (brightness at the zenith, how much of the cloud shapes shows, haze over the
+# far land, tint)
+GREY_SKY = {'overcast': (205.0, 0.30, 0.35, (0.97, 0.99, 1.03)), 'rain': (140.0, 0.22, 0.62, (0.94, 0.98, 1.05))}
+HORIZON = 0.62              # brightness of a closed cloud cover at the horizon, as a share of the zenith
+
+
+def _make_grey_skies(dome, elevation):
+    """Skies for overcast and rain, composed from the clear dome picture: a closed cloud layer that
+    is somewhat darker towards the horizon, with the soft shapes of the clouds of the picture left
+    in it; the land below the horizon is kept, grey and fading into the haze."""
+    from PIL import ImageFilter
+    grey = dome.mean(axis=2)
+    soft = np.asarray(Image.fromarray(grey.astype(np.uint8)).filter(ImageFilter.GaussianBlur(28))).astype(np.float32)
+    up = elevation > 0
+    shapes = (soft - soft[up].mean()) / (soft[up].std() + 1e-6)             # about -2 to 2
+    for name, (zenith, show, haze, tint) in GREY_SKY.items():
+        sine = np.sin(np.radians(np.clip(elevation, 0, 90)))[:, None]
+        cover = zenith * (HORIZON + (1 - HORIZON) * sine) * (1 + show * 0.18 * shapes)
+        land = grey * (zenith / 255) * 0.9 * (1 - haze) + zenith * HORIZON * haze     # the far woods under this sky
+        blend = np.clip((elevation + 0.5) / 2.5, 0, 1)[:, None]              # soft line at the horizon
+        picture = cover * blend + land * (1 - blend)
+        rgb = np.clip(picture[..., None] * np.array(tint), 0, 255).astype(np.uint8)
+        Image.fromarray(rgb).save(ACG / SKY / f'{SKY}_dome_{name}.jpg', quality=92)
+
+
+def sky_model(sun_u, weather='clear'):
     """The sky as a picture on the inside of a large dome that gives off its own light and takes
-    none; turned so that the sun of the picture stands where the light comes from."""
+    none; turned so that the sun of the picture stands where the light comes from. Overcast and
+    rain have their own grey pictures on the same dome."""
     turn = SUN_AZIMUTH + 2 * math.pi * sun_u
     uri = mesh_file('sky_dome', lambda: meshes.dome(SKY_RADIUS, SKY_LOW, turn))
-    picture = f'{TEX}/acg/{SKY}/{SKY}_dome.jpg'
+    picture = f'{TEX}/acg/{SKY}/{SKY}_dome{"" if weather == "clear" else "_" + weather}.jpg'
     return ('<model name="sky"><static>true</static><link name="link"><visual name="dome">'
             f'<cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
             '<material><ambient>0 0 0 1</ambient><diffuse>0 0 0 1</diffuse><specular>0 0 0 1</specular>'
@@ -573,13 +611,14 @@ def clearance(x, y):
         t = max(0.0, min(1.0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
         return math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))
     route = min(to_segment(a, b) for a, b in zip(BASE_ROUTE, BASE_ROUTE[1:]))
-    pad = min(math.dist((x, y), q) for q in ((0.0, 0.0), course.LANDING_PAD, course.DELIVERY))
+    pad = min(math.dist((x, y), q) for q in PADS)
     return route, pad
 
 
 def is_clear(x, y, radius=0.0):
     route, pad = clearance(x, y)
-    return route >= CLEAR_ROUTE + radius and pad >= CLEAR_PAD + radius
+    return (route >= CLEAR_ROUTE + radius and pad >= CLEAR_PAD + radius
+            and all(math.dist((x, y), (kx, ky)) >= kr + radius for kx, ky, kr in KEEP_OUT))
 
 
 class Group:
@@ -1041,17 +1080,17 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
     <atmosphere type="adiabatic"/>
     <scene>
       <grid>false</grid>
-      <ambient>0.38 0.40 0.45 1</ambient>
-      <background>0.56 0.72 0.90 1</background>
+      <ambient>{ambient} 1</ambient>
+      <background>{background} 1</background>
       <shadows>true</shadows>
     </scene>
     <light type="directional" name="sunUTC">
       <pose>0 0 500 0 0 0</pose>
-      <cast_shadows>true</cast_shadows>
-      <intensity>1.15</intensity>
+      <cast_shadows>{sun_shadows}</cast_shadows>
+      <intensity>{sun}</intensity>
       <direction>-0.40 0.45 -0.70</direction>
-      <diffuse>1.0 0.95 0.86 1</diffuse>
-      <specular>0.35 0.33 0.30 1</specular>
+      <diffuse>{sun_colour} 1</diffuse>
+      <specular>{sun_specular} 1</specular>
       <attenuation><range>2000</range><linear>0</linear><constant>1</constant><quadratic>0</quadratic></attenuation>
     </light>
     <!-- light of the sky from above and light thrown back from the side away from the sun, both without
@@ -1059,17 +1098,17 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
     <light type="directional" name="sky_light">
       <pose>0 0 500 0 0 0</pose>
       <cast_shadows>false</cast_shadows>
-      <intensity>0.30</intensity>
+      <intensity>{sky}</intensity>
       <direction>0 0 -1</direction>
-      <diffuse>0.80 0.88 1.0 1</diffuse>
+      <diffuse>{sky_colour} 1</diffuse>
       <specular>0 0 0 1</specular>
     </light>
     <light type="directional" name="fill_light">
       <pose>0 0 500 0 0 0</pose>
       <cast_shadows>false</cast_shadows>
-      <intensity>0.22</intensity>
+      <intensity>{fill}</intensity>
       <direction>0.40 -0.45 -0.45</direction>
-      <diffuse>1.0 0.97 0.90 1</diffuse>
+      <diffuse>{fill_colour} 1</diffuse>
       <specular>0 0 0 1</specular>
     </light>
     <!-- open meadow near Zubra, south-east of Lviv (satellite check 10 Dec 2026); the simulated GPS
@@ -1084,11 +1123,31 @@ WORLD_HEAD = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+# Light of the world by weather (20 Dec 2026). Clear: sun with shadows, blue sky light. Overcast: the
+# sun is a weak light without shadows, most light comes evenly from the grey sky. Rain: the same,
+# darker. The rain itself is drawn over the pilot's picture (pilot/console.py), not in the world.
+WEATHER = {
+    'clear': dict(ambient='0.38 0.40 0.45', background='0.56 0.72 0.90', sun_shadows='true', sun='1.15',
+                  sun_colour='1.0 0.95 0.86', sun_specular='0.35 0.33 0.30', sky='0.30', sky_colour='0.80 0.88 1.0',
+                  fill='0.22', fill_colour='1.0 0.97 0.90'),
+    'overcast': dict(ambient='0.50 0.52 0.55', background='0.66 0.69 0.72', sun_shadows='false', sun='0.28',
+                     sun_colour='0.90 0.92 0.95', sun_specular='0.08 0.08 0.08', sky='0.72',
+                     sky_colour='0.90 0.93 0.97', fill='0.20', fill_colour='0.90 0.92 0.95'),
+    'rain': dict(ambient='0.36 0.38 0.42', background='0.46 0.49 0.53', sun_shadows='false', sun='0.16',
+                 sun_colour='0.85 0.88 0.93', sun_specular='0.05 0.05 0.05', sky='0.52',
+                 sky_colour='0.82 0.86 0.92', fill='0.12', fill_colour='0.85 0.88 0.93'),
+}
+
+
+def world_head(name, weather='clear'):
+    return WORLD_HEAD.format(name=name, **WEATHER[weather])
+
+
 def make_world(variant, level):
     name = course.world_name(variant, level)
     lvl = course.LEVELS[level]
     greenery = plants(variant)
-    parts = [WORLD_HEAD.format(name=name), sky_model(SUN_U), ground_model(variant), greenery.group.sdf(),
+    parts = [world_head(name), sky_model(SUN_U), ground_model(variant), greenery.group.sdf(),
              power_line(variant), countryside(variant), crop_rows(variant), farm(variant), farm_extras(variant)]
     parts.append(pad_model('pad_start', 0, 0, 'pad_start.png'))
     parts.append(pad_model('pad_land', *course.landing_pad(variant), 'pad_land.png'))
@@ -1121,11 +1180,15 @@ def main():
     (HERE / 'models' / 'course_assets' / 'model.sdf').write_text(
         '<?xml version="1.0"?>\n<sdf version="1.9"><model name="course_assets"><static>true</static>'
         '<link name="l"/></model></sdf>\n')
-    for variant in course.VARIANTS:
+    for variant in course.SHORT:
         print(f'variant {variant}: route {course.route_length(variant):.1f} m')
         for level in course.LEVELS:
             print('  ', make_world(variant, level))
+    import build_long                       # the long route, with the pieces of this file
+    build_long.build(SUN_U)
 
 
 if __name__ == '__main__':
+    import sys
+    sys.modules['build_worlds'] = sys.modules['__main__']       # build_long.py imports this file by name
     main()

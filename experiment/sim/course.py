@@ -8,6 +8,12 @@ mirrored). All difficulty levels fly the same route: a level changes the gate op
 the width of the barn doors and of the alley, and the wind; the distraction schedule lives in
 the app.
 
+A second, long route (decided 20 Dec 2026, variants e to h): 40 gates over about 1.2 km in a
+larger piece of the same countryside, with two barns and two alleys to fly through, a gap between
+two silos and two slaloms. It is flown like the short one; its levels also set the weather (clear
+and calm, overcast with wind, rain with strong wind). The short route stays as it is: training
+and the flights of sessions 1 to 4 are on it.
+
 Coordinates are Gazebo world coordinates (ENU, metres): x east, y north, z up.
 The drone spawns at the origin, on the start pad, facing east.
 """
@@ -59,12 +65,98 @@ def to_global(x, y):
             lon0 + math.degrees(x / (6378137.0 * math.cos(math.radians(lat0)))))
 
 
+# ---------------------------------------------------------------- the long route (variants e to h)
+# Gate centres drawn once from a smooth loop through hand-placed turning points (20 Dec 2026): 42
+# points at equal steps, two left out where the slaloms stand; the gates inside buildings moved to
+# the middle between their neighbours, so the way in and out is straight. Heights set by hand.
+LONG_GATES = [
+    (37.0, 1.5, 2.5),
+    (62.5, 8.0, 3.5),
+    (85.5, 20.5, 4.5),
+    (104.5, 39.0, 3.5),
+    (116.0, 62.5, 4.0),         # 5
+    (121.0, 88.5, 3.0),
+    (122.0, 114.75, 2.5),       # 7, inside the first barn
+    (123.0, 141.0, 3.0),
+    (117.5, 167.0, 4.5),
+    (104.5, 189.5, 5.5),        # 10, then the first slalom
+    (58.5, 214.0, 4.0),
+    (32.5, 219.0, 5.0),
+    (7.5, 228.0, 3.5),
+    (-17.5, 234.75, 2.5),       # 14, in the first alley
+    (-42.5, 241.5, 3.5),        # 15
+    (-68.0, 235.0, 5.0),
+    (-90.5, 222.0, 6.0),
+    (-97.0, 198.0, 4.5),
+    (-92.0, 172.5, 3.0),
+    (-112.5, 157.0, 4.0),       # 20
+    (-131.0, 140.0, 3.5),       # 21, between the two silos
+    (-149.5, 123.0, 5.0),
+    (-144.0, 97.5, 3.5),
+    (-138.5, 72.5, 5.5),
+    (-149.5, 48.5, 3.5),        # 25
+    (-150.25, 22.5, 2.5),       # 26, inside the second barn
+    (-151.0, -3.5, 3.0),
+    (-163.5, -27.0, 4.5),
+    (-172.0, -51.5, 6.0),
+    (-166.0, -77.0, 4.5),       # 30, then the second slalom
+    (-128.0, -112.0, 3.0),
+    (-103.0, -120.0, 4.5),
+    (-76.5, -118.5, 6.0),
+    (-53.0, -107.5, 3.5),
+    (-45.0, -83.0, 2.5),        # 35, in the second alley
+    (-37.0, -58.5, 3.5),
+    (-12.5, -51.0, 5.0),
+    (9.5, -63.5, 3.0),
+    (29.0, -81.0, 4.5),
+    (55.0, -84.0, 5.5),         # 40
+]
+LONG_POLES = [(93.5, 192.0), (89.5, 201.0), (80.0, 199.0), (76.5, 208.0), (67.0, 206.0),
+              (-156.0, -82.0), (-154.5, -91.5), (-145.0, -92.5), (-143.5, -102.0), (-134.0, -102.5)]
+LONG_LANDING_PAD = (30.0, -16.0)
+LONG_DELIVERY = (77.0, -36.0)
+# Buildings of the long route by gate number; each stands at its gate, along the line from the gate
+# before to the gate after. Sizes as on the short route.
+LONG_BARNS = {7: {'width': 10.0, 'depth': 18.0, 'wall': 5.0, 'door_height': 4.2},
+              26: {'width': 10.0, 'depth': 18.0, 'wall': 5.0, 'door_height': 4.2}}
+LONG_ALLEYS = {14: {'length': 16.0, 'shed_width': 6.0, 'wall': 4.0, 'canopy': 5.6},
+               35: {'length': 16.0, 'shed_width': 6.0, 'wall': 4.0, 'canopy': 5.6}}
+LONG_SILOS = {21: {'radius': 2.5, 'height': 12.0}}       # one silo on each side of the gate
+SILO_MARGIN = 2.0       # m: the gap between the silos is this much wider than the gate opening
+
+
+def _line_yaw(points, number):
+    """Direction of travel through a gate that stands in a building: from the gate before to the gate after."""
+    (ax, ay, _), (bx, by, _) = points[number - 2], points[number]
+    return math.atan2(by - ay, bx - ax)
+
+
+LONG_FIXED_YAW = {n: _line_yaw(LONG_GATES, n) for n in (*LONG_BARNS, *LONG_ALLEYS, *LONG_SILOS)}
+
 VARIANTS = {          # (mirror y, turn by 180 degrees)
     'a': (False, False),
     'b': (True, False),
     'c': (False, True),
     'd': (True, True),
+    # the long route, laid out the same four ways
+    'e': (False, False),
+    'f': (True, False),
+    'g': (False, True),
+    'h': (True, True),
 }
+SHORT, LONG = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h')
+
+
+def route(variant):
+    """'short' (12 gates, variants a to d) or 'long' (40 gates, variants e to h)."""
+    return 'long' if variant in LONG else 'short'
+
+
+def _base(variant):
+    """Gates, yaw of the gates in buildings, poles, landing pad and delivery of the base layout."""
+    if variant in LONG:
+        return LONG_GATES, LONG_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
+    return BASE_GATES, FIXED_YAW, BASE_POLES, LANDING_PAD, DELIVERY
 
 
 @dataclass(frozen=True)
@@ -73,6 +165,7 @@ class Level:
     gate_opening: float   # inner width and height of a gate, m
     wind_mean: float      # steady wind, m/s
     gust_peak: float      # largest gust added to the mean, m/s
+    weather: str = 'clear'    # clear, overcast or rain: light and sky of the world, rain in the pilot's picture
 
     @property
     def door_width(self):
@@ -82,12 +175,28 @@ class Level:
     def alley_width(self):
         return self.gate_opening + ALLEY_MARGIN
 
+    @property
+    def silo_gap(self):
+        return self.gate_opening + SILO_MARGIN
+
 
 LEVELS = {
     'easy': Level('easy', gate_opening=3.0, wind_mean=0.0, gust_peak=0.0),
     'medium': Level('medium', gate_opening=2.5, wind_mean=3.0, gust_peak=3.0),
     'hard': Level('hard', gate_opening=2.0, wind_mean=5.0, gust_peak=6.0),
 }
+# The long route: the same gate openings; the weather goes with the level (decided 20 Dec 2026). The
+# wind of the hard level is stronger than on the short route (mean 6 against 5, gusts 6.5 against 6).
+LONG_LEVELS = {
+    'easy': Level('easy', gate_opening=3.0, wind_mean=0.0, gust_peak=0.0, weather='clear'),
+    'medium': Level('medium', gate_opening=2.5, wind_mean=3.5, gust_peak=3.5, weather='overcast'),
+    'hard': Level('hard', gate_opening=2.0, wind_mean=6.0, gust_peak=6.5, weather='rain'),
+}
+
+
+def level(variant, name):
+    """The level of a flight: the route decides what a level means."""
+    return (LONG_LEVELS if variant in LONG else LEVELS)[name]
 
 
 @dataclass(frozen=True)
@@ -110,7 +219,8 @@ def _transform(x, y, mirror, turn):
 def gates(variant):
     """Gates of a variant, with each gate facing along the path through it."""
     mirror, turn = VARIANTS[variant]
-    points = [(*_transform(x, y, mirror, turn), z) for x, y, z in BASE_GATES]
+    base_gates, fixed_yaw = _base(variant)[:2]
+    points = [(*_transform(x, y, mirror, turn), z) for x, y, z in base_gates]
     result = []
     for i, (x, y, z) in enumerate(points):
         prev_x, prev_y = (0.0, 0.0) if i == 0 else points[i - 1][:2]
@@ -120,25 +230,25 @@ def gates(variant):
         # mean of the two headings, so the gate stands square to the turn
         yaw = math.atan2(math.sin(heading_in) + math.sin(heading_out),
                          math.cos(heading_in) + math.cos(heading_out))
-        if i + 1 in FIXED_YAW:
-            yaw = FIXED_YAW[i + 1] * (-1 if mirror else 1) + (math.pi if turn else 0.0)
+        if i + 1 in fixed_yaw:
+            yaw = fixed_yaw[i + 1] * (-1 if mirror else 1) + (math.pi if turn else 0.0)
         result.append(Gate(i + 1, x, y, z, yaw))
     return result
 
 
 def poles(variant):
     mirror, turn = VARIANTS[variant]
-    return [_transform(x, y, mirror, turn) for x, y in BASE_POLES]
+    return [_transform(x, y, mirror, turn) for x, y in _base(variant)[2]]
 
 
 def landing_pad(variant):
     mirror, turn = VARIANTS[variant]
-    return _transform(*LANDING_PAD, mirror, turn)
+    return _transform(*_base(variant)[3], mirror, turn)
 
 
 def delivery(variant):
     mirror, turn = VARIANTS[variant]
-    return _transform(*DELIVERY, mirror, turn)
+    return _transform(*_base(variant)[4], mirror, turn)
 
 
 def place(variant, x, y, yaw=0.0):
@@ -157,6 +267,18 @@ def route_length(variant):
     pts = ([(0.0, 0.0)] + [(g.x, g.y) for g in gates(variant)] + [delivery(variant)]
            + [landing_pad(variant)])
     return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def gates_end(variant):
+    """Share of the route length at which the last gate stands (after it: delivery and landing)."""
+    pts = ([(0.0, 0.0)] + [(g.x, g.y) for g in gates(variant)] + [delivery(variant)] + [landing_pad(variant)])
+    legs = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    return sum(legs[:-2]) / sum(legs)
+
+
+def in_building(variant):
+    """Numbers of the gates that stand inside a building or between two (they cannot be flown around)."""
+    return set(_base(variant)[1])
 
 
 def world_name(variant, level):

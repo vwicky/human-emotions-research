@@ -560,8 +560,13 @@ class SessionWindow(QMainWindow):
         self.free_btn.setEnabled(ready)
         nxt = p.next_flight() if p and p.plan else None
         if p and p.plan and nxt is None:
-            self.start.set_text('Усі сесії плану виконано.')
-            self.start.setEnabled(False)
+            if p.can_add_session:           # one more session of two triplets, without training
+                self.start.set_text(f'Усі сесії плану виконано. Додати сесію {p.plan["sessions"] + 1}: '
+                                    f'{protocol.EXTRA_TRIPLETS} трійки, {3 * protocol.EXTRA_TRIPLETS} вимірюваних польотів.')
+                self.start.setEnabled(ready)
+            else:
+                self.start.set_text('Усі сесії плану виконано.')
+                self.start.setEnabled(False)
         else:
             which = (f'Сесія {nxt.session} із {p.plan["sessions"]}: продовжити з польоту {nxt.flight}.' if nxt
                      else 'Вправи, тренувальні й вимірювані польоти з оцінками та опитуванням.')
@@ -591,9 +596,22 @@ class SessionWindow(QMainWindow):
         p = self.participant
         if not p.plan:
             p.create(self.profile.checkedButton().property('profile'), p.consent)
+        added = None
+        if p.next_flight() is None:         # the plan is flown: one more session on request
+            n = p.plan['sessions'] + 1
+            if not p.can_add_session or QMessageBox.question(
+                    self, 'Додаткова сесія',
+                    f'Додати до плану сесію {n}: {protocol.EXTRA_TRIPLETS} трійки '
+                    f'({3 * protocol.EXTRA_TRIPLETS} вимірюваних польотів, без навчання) і почати її?') \
+                    != QMessageBox.Yes:
+                return
+            added = p.add_session()
         self.free = False
         self.session = p.next_session()
         p.log(self.session, 'session_start', participant=p.id, profile=p.plan['profile'])
+        if added:
+            p.log(self.session, 'session_added', flights=[f.flight for f in added],
+                  triplets=sorted({f.triplet for f in added}))
         self.current = p.next_flight(self.session)
         self._start_sim(self.current)            # warms up during the camera check, KSS and rest
         self._show_camera()

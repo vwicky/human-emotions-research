@@ -7,7 +7,8 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
 - measured flights in triplets: easy, medium and hard once each, in random order inside the
   triplet (randomised block design); the course variant rotates so that over four triplets every
   level is flown on every variant exactly once;
-- main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session;
+- main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session; when a plan is
+  flown, further sessions of 2 triplets can be added to it (19 Dec 2026), without training;
 - after each practice and measured flight a stress rating, valence and arousal and the raw
   NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
   after the last flight of a session;
@@ -110,6 +111,46 @@ def make_plan(participant, profile, seed=None):
     }
 
 
+EXTRA_TRIPLETS = 2          # an added session: two more triplets, like session 2 of the main operator
+
+
+def _rotation(plan):
+    """The course order and the triplet cycle of a plan, drawn again from its seed as in make_plan."""
+    rng = random.Random(plan['plan_seed'])
+    variants = list(VARIANTS)
+    rng.shuffle(variants)
+    cycles = list(range(4))
+    rng.shuffle(cycles)
+    return variants, cycles
+
+
+def extend_plan(plan, triplets=EXTRA_TRIPLETS, seed=None):
+    """Adds one more session of measured triplets to a plan (decided 19 Dec 2026: the author flies
+    more sessions for more data). The rotation of the plan goes on: triplet 5 flies the level and
+    course pairs of triplet 1, triplet 6 those of triplet 2, in a new random order and with new
+    seeds for wind and events. No training and no practice. Returns the new flights."""
+    seed = seed if seed is not None else random.SystemRandom().randrange(1_000_000)
+    rng = random.Random(seed)
+    variants, cycles = _rotation(plan)
+    number = max(f['flight'] for f in plan['flights'])
+    last = max((f['triplet'] or 0) for f in plan['flights'])
+    session = plan['sessions'] + 1
+    added = []
+    for block in range(last + 1, last + 1 + triplets):
+        t = cycles[(block - 1) % 4]
+        pairs = [(level, variants[(t + i) % 4]) for i, level in enumerate(LEVELS)]
+        rng.shuffle(pairs)
+        for level, variant in pairs:
+            number += 1
+            added.append(PlannedFlight(number, session, 'measured', block, level, variant, rng.randrange(100_000)))
+    plan['flights'] += [asdict(f) for f in added]
+    plan['sessions'] = session
+    plan.setdefault('added_sessions', []).append({
+        'session': session, 'seed': seed, 'created': datetime.now().isoformat(timespec='seconds'),
+        'triplets': list(range(last + 1, last + 1 + triplets))})
+    return added
+
+
 # ---------------------------------------------------------------- ratings
 
 # every scale: (key, title, question, low end, high end[, lowest value, highest value, step])
@@ -206,6 +247,17 @@ class Participant:
         self.plan['consent'] = consent
         self.plan_path.write_text(json.dumps(self.plan, indent=2))
         self.give_consent(consent)
+
+    @property
+    def can_add_session(self):
+        """A plan with triplets that is flown to the end can get one more session."""
+        return (self.plan is not None and self.next_flight() is None
+                and any(f['triplet'] for f in self.plan['flights']))
+
+    def add_session(self):
+        added = extend_plan(self.plan)
+        self.plan_path.write_text(json.dumps(self.plan, indent=2))
+        return added
 
     # -- consent to the recording: needed before a free flight too, so it has its own file
     @property

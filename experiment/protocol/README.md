@@ -21,6 +21,20 @@ All levels fly the same route (decided 13 Dec 2026): a level changes the gate op
 
 The flight order is drawn once when the participant's plan is created and stored in `plan.json` with its seed, so it can be shown and checked later.
 
+## The long route (added 20 Dec 2026)
+
+After four sessions on the short route the author knew its four layouts: 31, 23, 17 and 13 impacts in the six measured flights of sessions 1 to 4. A second route was added to bring unknown ground and more load: 40 gates over about 1.2 km (the short one has 12 gates over 318 m), in four layouts e to h made like a to d (as is, mirrored, turned, turned and mirrored). On it stand two barns that are flown through (gates 7 and 26), two alleys between sheds (gates 14 and 35), a gap between two silos (gate 21) and two slaloms of five poles (after gates 10 and 30); the delivery farm comes after gate 40. A flight takes about 9 minutes.
+
+| Level on the long route | Gate opening | Wind (mean, largest gust) | Weather |
+|---|---|---|---|
+| easy | 3.0 m | none | clear |
+| medium | 2.5 m | 3.5 m/s, 3.5 m/s | overcast: grey sky, even light without shadows |
+| hard | 2.0 m | 6.0 m/s, 6.5 m/s | rain: dark sky, haze, streaks and drops on the lens in the pilot's picture |
+
+The weather goes with the level and is not a factor of its own: a level stays one bundle of load (opening, wind, events and now weather), the triplet design and the analysis stay as they are, and a separate weather factor would need nine kinds of flight of 9 minutes each. The rain and the clouds load the eyes only; the wind moves the drone. Events are planned as on the short route with the same number per metre of route (so about 3.8 times as many per flight), up to shortly after the last gate; the simulated battery is larger by the same factor.
+
+A session on the long route is one triplet: three measured flights, easy, medium and hard in random order, without training. It is offered next to the short session when a plan is flown to the end. The rotation over the layouts is the one of the plan, counted over the long triplets only, so four long sessions fly every level on every layout once. The short route stays for the training and as its own set of flights; in the analysis a level of the long route is a stratum of its own.
+
 ## Users, free flights and the session window
 
 Added 13 Dec 2026 at the author's request. The session window starts with the username, so recordings of different people cannot be mixed up: the name (letters of any alphabet, digits, hyphen, underscore) is the name of the folder under `recordings/`. A new user confirms the consent to the recording once (`consent.json`). Then there are two ways on:

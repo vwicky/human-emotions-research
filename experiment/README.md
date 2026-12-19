@@ -2,8 +2,9 @@
 
 | Path | Content |
 |---|---|
-| [sim/course.py](sim/course.py) | course geometry (12 gates, a barn that is flown through, slalom, an alley between two sheds, delivery yard, pads), variants a to d, levels easy, medium, hard |
-| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds: course, farm with the delivery yard, hedged meadow, fields, road with power line, trees and hedges, sky dome |
+| [sim/course.py](sim/course.py) | course geometry of two routes. Short: 12 gates, a barn that is flown through, slalom, an alley between two sheds, delivery yard, pads; variants a to d. Long: 40 gates over 1.2 km, two barns, two alleys, a gap between two silos, two slaloms; variants e to h. Levels easy, medium, hard; on the long route the level also sets the weather |
+| [sim/build_worlds.py](sim/build_worlds.py) | generates the textures and the 12 Gazebo worlds of the short route: course, farm with the delivery yard, hedged meadow, fields, road with power line, trees and hedges, sky dome; the light and the sky for clear, overcast and rain |
+| [sim/build_long.py](sim/build_long.py) | the 12 worlds of the long route and their countryside, built with the pieces of build_worlds.py (which calls it) |
 | [sim/meshes.py](sim/meshes.py) | generated meshes (ground, gable buildings, silos, bales, fences) with textures repeated at real size |
 | [sim/fetch_textures.py](sim/fetch_textures.py) | downloads the photo materials of the scenery (ambientCG, CC0) |
 | [sim/make_drone.py](sim/make_drone.py) | builds the course drone from PX4's X500: propeller guard instead of propeller collisions, forward camera |
@@ -12,6 +13,7 @@
 | [flight/bridge.py](flight/bridge.py) | MAVLink link, gate tracking, error measures, flight recorder |
 | [pilot/console.py](pilot/console.py) | pilot window: first-person or chase view, flight display, radio panel, link indicator, stick and response input |
 | [pilot/distractions.py](pilot/distractions.py) | distraction schedule, types and scoring; training drills with hints and feedback |
+| [pilot/weather.py](pilot/weather.py) | rain drawn over the camera picture in rain flights: haze, streaks, drops on the lens; `python experiment/pilot/weather.py <picture> <out.png>` draws it over a still picture |
 | [pilot/padcheck.py](pilot/padcheck.py) | gamepad check before a flight: sticks and buttons live |
 | [pilot/radio.py](pilot/radio.py) | spoken radio calls, message log, link indicator |
 | [pilot/sound.py](pilot/sound.py) | synthesised sound of the flight: motor hum that follows the thrust, impact sounds by the material of what was hit; `python experiment/pilot/sound.py` plays a sound check |

@@ -155,7 +155,8 @@ def course_layout(variant, level, opening=None) -> dict | None:
     course = course_module()
     try:
         gates = course.gates(variant)
-        lvl = course.LEVELS.get(level)
+        long = getattr(course, "route", lambda v: "short")(variant) == "long"
+        lvl = course.level(variant, level) if hasattr(course, "level") and level in course.LEVELS else course.LEVELS.get(level)
         opening = opening or (lvl.gate_opening if lvl else 3.0)
         layout = {
             "variant": variant, "level": level, "opening": opening,
@@ -164,6 +165,7 @@ def course_layout(variant, level, opening=None) -> dict | None:
             "delivery": {"xy": list(course.delivery(variant)), "r": course.DELIVERY_RADIUS},
             "landing": {"xy": list(course.landing_pad(variant)), "r": 1.5},
             "buildings": [],
+            "shapes": [],           # buildings that stand at an angle (the long route): polygons and circles
         }
 
         def box(name, x, y, width, depth):
@@ -171,11 +173,36 @@ def course_layout(variant, level, opening=None) -> dict | None:
             layout["buildings"].append({"name": name, "x": cx - width / 2, "y": cy - depth / 2,
                                         "w": width, "h": depth})
 
+        def turned(name, x, y, heading, width, depth):
+            """A building of the base layout whose long side lies along the direction of travel."""
+            c, s = math.cos(heading), math.sin(heading)
+            corners = [(x + a * c - b * s, y + a * s + b * c) for a, b in
+                       ((-depth / 2, -width / 2), (depth / 2, -width / 2), (depth / 2, width / 2), (-depth / 2, width / 2))]
+            layout["shapes"].append({"name": name, "points": [list(course.place(variant, px, py)[:2]) for px, py in corners]})
+
+        if long:
+            for n, b in course.LONG_BARNS.items():
+                x, y, _ = course.LONG_GATES[n - 1]
+                turned("barn", x, y, course.LONG_FIXED_YAW[n], b["width"], b["depth"])
+            for n, a in course.LONG_ALLEYS.items():
+                x, y, _ = course.LONG_GATES[n - 1]
+                h = course.LONG_FIXED_YAW[n]
+                offset = (lvl.alley_width if lvl else opening + 1.5) / 2 + a["shed_width"] / 2
+                for side in (-1, 1):
+                    turned("shed", x - side * offset * math.sin(h), y + side * offset * math.cos(h), h,
+                           a["shed_width"], a["length"])
+            for n, silo in course.LONG_SILOS.items():
+                x, y, _ = course.LONG_GATES[n - 1]
+                h = course.LONG_FIXED_YAW[n]
+                offset = (lvl.silo_gap if lvl else opening + 2.0) / 2 + silo["radius"]
+                for side in (-1, 1):
+                    cx, cy, _ = course.place(variant, x - side * offset * math.sin(h), y + side * offset * math.cos(h))
+                    layout["shapes"].append({"name": "silo", "x": cx, "y": cy, "r": silo["radius"]})
         barn = getattr(course, "BARN", None)
-        if barn:
+        if barn and not long:
             box("barn", barn["x"], barn["y"], barn["width"], barn["depth"])
         alley = getattr(course, "ALLEY", None)
-        if alley:
+        if alley and not long:
             width = (lvl.alley_width if lvl else opening + 1.5)
             offset = width / 2 + alley["shed_width"] / 2
             for side in (-1, 1):

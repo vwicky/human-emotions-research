@@ -8,7 +8,9 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
   triplet (randomised block design); the course variant rotates so that over four triplets every
   level is flown on every variant exactly once;
 - main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session; when a plan is
-  flown, further sessions of 2 triplets can be added to it (19 Dec 2026), without training;
+  flown, further sessions can be added to it without training: 2 triplets on the short route
+  (19 Dec 2026) or 1 triplet on the long route of 40 gates (20 Dec 2026; a flight takes about
+  9 minutes, and the level also sets the weather);
 - after each practice and measured flight a stress rating, valence and arousal and the raw
   NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
   after the last flight of a session;
@@ -24,6 +26,7 @@ import random
 
 LEVELS = ('easy', 'medium', 'hard')
 VARIANTS = ('a', 'b', 'c', 'd')
+LONG_VARIANTS = ('e', 'f', 'g', 'h')       # the long route, the same four layouts (sim/course.py)
 # The session window and the questionnaires are in Ukrainian (decided 13 Dec 2026; the pilots are
 # Ukrainian speakers), the pilot window and the radio stay in English. The scales are the author's
 # own translations of the English originals; no validated Ukrainian versions were at hand.
@@ -53,6 +56,7 @@ class PlannedFlight:
     course: str
     seed: int
     stage: int | None = None    # number of the drill or practice flight, 1 to 4
+    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (courses e to h)
 
     @property
     def rated(self):
@@ -112,6 +116,7 @@ def make_plan(participant, profile, seed=None):
 
 
 EXTRA_TRIPLETS = 2          # an added session: two more triplets, like session 2 of the main operator
+LONG_TRIPLETS = 1           # an added session on the long route: one triplet, three flights of about 9 minutes
 
 
 def _rotation(plan):
@@ -124,30 +129,39 @@ def _rotation(plan):
     return variants, cycles
 
 
-def extend_plan(plan, triplets=EXTRA_TRIPLETS, seed=None):
+def extend_plan(plan, triplets=None, seed=None, route='short'):
     """Adds one more session of measured triplets to a plan (decided 19 Dec 2026: the author flies
-    more sessions for more data). The rotation of the plan goes on: triplet 5 flies the level and
-    course pairs of triplet 1, triplet 6 those of triplet 2, in a new random order and with new
-    seeds for wind and events. No training and no practice. Returns the new flights."""
+    more sessions for more data). No training and no practice. Returns the new flights.
+
+    Short route: the rotation of the plan goes on, so triplet 5 flies the level and course pairs
+    of triplet 1, triplet 6 those of triplet 2, in a new random order and with new seeds for wind
+    and events. Long route (20 Dec 2026): the same rotation on its own four layouts, counted over
+    the long triplets only, so four long triplets fly every level on every layout once."""
+    triplets = triplets if triplets is not None else (LONG_TRIPLETS if route == 'long' else EXTRA_TRIPLETS)
     seed = seed if seed is not None else random.SystemRandom().randrange(1_000_000)
     rng = random.Random(seed)
     variants, cycles = _rotation(plan)
+    if route == 'long':
+        variants = [LONG_VARIANTS[VARIANTS.index(v)] for v in variants]
     number = max(f['flight'] for f in plan['flights'])
     last = max((f['triplet'] or 0) for f in plan['flights'])
+    # place in the rotation: the triplets of this route flown so far
+    done = len({f['triplet'] for f in plan['flights'] if f['triplet'] and f.get('route', 'short') == route})
     session = plan['sessions'] + 1
     added = []
-    for block in range(last + 1, last + 1 + triplets):
-        t = cycles[(block - 1) % 4]
+    for k, block in enumerate(range(last + 1, last + 1 + triplets)):
+        t = cycles[(done + k) % 4]
         pairs = [(level, variants[(t + i) % 4]) for i, level in enumerate(LEVELS)]
         rng.shuffle(pairs)
         for level, variant in pairs:
             number += 1
-            added.append(PlannedFlight(number, session, 'measured', block, level, variant, rng.randrange(100_000)))
+            added.append(PlannedFlight(number, session, 'measured', block, level, variant, rng.randrange(100_000),
+                                       route=route))
     plan['flights'] += [asdict(f) for f in added]
     plan['sessions'] = session
     plan.setdefault('added_sessions', []).append({
         'session': session, 'seed': seed, 'created': datetime.now().isoformat(timespec='seconds'),
-        'triplets': list(range(last + 1, last + 1 + triplets))})
+        'triplets': list(range(last + 1, last + 1 + triplets)), 'route': route})
     return added
 
 
@@ -254,8 +268,8 @@ class Participant:
         return (self.plan is not None and self.next_flight() is None
                 and any(f['triplet'] for f in self.plan['flights']))
 
-    def add_session(self):
-        added = extend_plan(self.plan)
+    def add_session(self, route='short'):
+        added = extend_plan(self.plan, route=route)
         self.plan_path.write_text(json.dumps(self.plan, indent=2))
         return added
 
@@ -354,7 +368,8 @@ class Participant:
                         'distractions_presented', 'distractions_success', 'distractions_wrong',
                         'distractions_late', 'distractions_missed', 'distractions_unresolved',
                         'distraction_response_mean_s', 'false_responses', 'false_alarm', 'false_wrong_button',
-                        'false_after_event', 'false_upset', 'consequences', 'wind_direction_rad'):
+                        'false_after_event', 'false_upset', 'consequences', 'wind_direction_rad',
+                        'gates_total', 'route_m', 'weather', 'wind_mean_ms', 'gust_peak_ms'):
                 row[key] = summary.get(key)
             row['stress'] = ratings['stress']
             row['valence'], row['arousal'] = ratings.get('valence'), ratings.get('arousal')

@@ -25,6 +25,7 @@ from gz.msgs10.image_pb2 import Image as GzImage
 from gz.transport13 import Node
 
 from pilot.distractions import ALT_BANDS, BRIEFINGS, BUTTONS, DRILL_TITLES, HINTS, feedback
+from pilot.weather import Rain
 from pilot.sound import FlightSound
 from sim.director import CHASE_TOPIC
 
@@ -131,7 +132,7 @@ class Sticks:
 
 class Console:
     def __init__(self, world, drone_model, mav, director, flight, radio, link, distractions, title,
-                 session=False, drill=None, briefing=None, free=False, restartable=True):
+                 session=False, drill=None, briefing=None, free=False, restartable=True, weather='clear', seed=0):
         pygame.init()
         self.screen = pygame.display.set_mode((1200, 840), pygame.RESIZABLE)
         pygame.display.set_caption(title)
@@ -167,6 +168,7 @@ class Console:
         self._restart_at = 0.0
         self.restart = False                    # the pilot asked to restart the flight (session only)
         self.noise = None                       # (start, end) of a video interference (D9)
+        self.rain = Rain(seed) if weather == 'rain' else None    # drawn over the camera picture (pilot/weather.py)
         self.hold_until, self.hold_reason = 0.0, ''   # consequence: sticks locked, the drone hovers
         self.lost_until = 0.0                   # consequence: no picture
         self.descent_until = None               # consequence: forced descent in Land mode
@@ -328,6 +330,8 @@ class Console:
             self._text('waiting for camera ...', (w // 2, h // 2), anchor='center')
             return
         self.screen.blit(self._video, self._video.get_rect(center=(w // 2, h // 2)))
+        if self.rain:
+            self.rain.draw(self.screen, time.time(), self.director.wind_state.speed)
         if self.noise and self.noise[0] <= time.time() < self.noise[1]:
             self._draw_interference(w, h)
         if self.view == 'fpv':

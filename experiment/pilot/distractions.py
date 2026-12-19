@@ -21,6 +21,9 @@ INTERFERENCE = {'easy': (0, 1), 'medium': (1, 2), 'hard': (2, 3)}
 INTERFERENCE_GAP = 12.0     # m of route between a D9 and any other event
 # D3 (airspace advisory) was dropped on 10 Dec 2026 by the author: ignoring it had no effect on the flight
 ROUTE_FIRST, ROUTE_LAST = 0.05, 0.80    # events lie in this part of the route (the gates end at about 0.78)
+# The schedule above was set for the short route. A longer route (20 Dec 2026) gets as many events per
+# metre: the counts grow with the length, and the events lie up to shortly after its last gate.
+SCHEDULE_ROUTE_M = 318.0
 MIN_ONSET_GAP = 5.0         # s: a fast pilot does not get two events at once
 CALLSIGN = 'Drone one'
 
@@ -135,14 +138,21 @@ REMINDERS = {
 }
 
 
-def plan(level, phase, stage, rng, route_m):
-    """Points of the route (m from the start), types and hint flags of the events of one flight."""
+def plan(level, phase, stage, rng, route_m, gates_end=None):
+    """Points of the route (m from the start), types and hint flags of the events of one flight.
+    gates_end: share of the route at which the last gate stands, given for the long route only."""
     if phase == 'free':
         return []                           # a free flight: no events at all
     if phase == 'drill':
         return [(float(at), kind, hint) for at, kind, hint in DRILLS[stage]]
     lo, hi, pool, gap = SCHEDULE[level]
+    noise_lo, noise_hi = INTERFERENCE[level]
     first, last = ROUTE_FIRST * route_m, ROUTE_LAST * route_m
+    longer = gates_end is not None
+    if longer:
+        scale = route_m / SCHEDULE_ROUTE_M
+        lo, hi, noise_lo, noise_hi = (round(v * scale) for v in (lo, hi, noise_lo, noise_hi))
+        last = (gates_end + 0.02) * route_m
     if phase == 'practice' and stage in PRACTICE:
         kinds = [k for k in PRACTICE[stage] if k != 'D9']
         n_noise = PRACTICE[stage].count('D9')
@@ -151,8 +161,8 @@ def plan(level, phase, stage, rng, route_m):
         kinds = [str(k) for k in rng.choice(pool, size=min(n, len(pool)), replace=False)]
         # more events than types: the extra ones repeat a type, but the battery fails only once
         kinds += [str(k) for k in rng.choice([k for k in pool if k != 'D1'], size=n - len(kinds))]
-        n_noise = int(rng.integers(INTERFERENCE[level][0], INTERFERENCE[level][1] + 1))
-    points = _draw_points(len(kinds), first, last, gap, rng)
+        n_noise = int(rng.integers(noise_lo, noise_hi + 1))
+    points = (_spaced_points if longer else _draw_points)(len(kinds), first, last, gap, rng)
     events = list(zip(points, kinds))
     # interference is drawn after the others and kept INTERFERENCE_GAP away from every event
     for _ in range(n_noise):
@@ -173,6 +183,18 @@ def _draw_points(n, first, last, gap, rng):
         if all(b - a >= gap for a, b in zip(points, points[1:])):
             return [float(at) for at in points]
     return [first + i * (last - first) / n for i in range(n)]
+
+
+def _spaced_points(n, first, last, gap, rng):
+    """n random points with at least `gap` between neighbours, drawn directly: n points on the
+    stretch shortened by the gaps, each then moved on by the gaps before it. Trying whole draws
+    until one fits (as _draw_points does) almost never succeeds for the many events of a long route."""
+    if n == 0:
+        return []
+    free = (last - first) - (n - 1) * gap
+    if free <= 0:
+        return [first + i * (last - first) / n for i in range(n)]
+    return [float(first + at + i * gap) for i, at in enumerate(sorted(rng.uniform(0, free, size=n)))]
 
 
 def feedback(d, device):
@@ -582,14 +604,14 @@ class Context:
 
 
 class DistractionManager:
-    def __init__(self, level, phase, stage, rng, ctx, recorder, route_m):
+    def __init__(self, level, phase, stage, rng, ctx, recorder, route_m, gates_end=None):
         self.ctx, self.recorder = ctx, recorder
         self.progress = 0.0                 # m of route flown, from the flight bridge
         self._last_onset = 0.0
         # training: a drill coaches every event, a practice flight only the errors
         self.coaching = {'drill': 'all', 'practice': 'errors'}.get(phase)
         self.pending = []
-        for i, (offset, kind, hint) in enumerate(plan(level, phase, stage, rng, route_m)):
+        for i, (offset, kind, hint) in enumerate(plan(level, phase, stage, rng, route_m, gates_end)):
             cls = FACTORY[kind]
             kw = {'planned': offset, 'index': i + 1, 'hint': hint}
             self.pending.append(cls(rng=rng, **kw) if cls in (Airspace, Interference) else cls(**kw))

@@ -319,6 +319,13 @@ TASK = ('<b>Завдання.</b> Злетіть і пролетіть кріз�
         'стоять у провулку між двома сараями. Потім доставте вантаж: сядьте на жовтий майданчик DROP на подвір\'ї '
         'ферми, дочекайтеся напису DELIVERED (3 с), злетіть і сядьте на майданчик H. Відповідайте на радіо та '
         'тривоги.<br><br>')
+LONG_TASK = ('<b>Завдання (довга траса).</b> Злетіть і пролетіть крізь ворота 1–40 по порядку; політ триває '
+             'близько 9 хвилин. Ворота 7 і 26 стоять усередині комор: влетіть в одні двері й вилетіть в інші. '
+             'Ворота 14 і 35 стоять у провулках між сараями, ворота 21 між двома силосними баштами. Після воріт '
+             '10 і 30 стоять стовпчики слалому: оминайте їх по черзі з різних боків. Після воріт 40 доставте '
+             'вантаж: сядьте на жовтий майданчик DROP на подвір\'ї ферми, дочекайтеся напису DELIVERED (3 с), '
+             'злетіть і сядьте на майданчик H. Погода залежить від польоту: ясно, хмарно з вітром або дощ із '
+             'сильним вітром. Відповідайте на радіо та тривоги.<br><br>')
 DRILL_TASKS = {
     1: ('<b>Вправа 1: керування.</b> Злетіть, пролетіть крізь ворота 1–3, розверніться і сядьте на майданчик H. '
         'Більше в цій вправі нічого не відбувається.<br><br>'),
@@ -560,9 +567,10 @@ class SessionWindow(QMainWindow):
         self.free_btn.setEnabled(ready)
         nxt = p.next_flight() if p and p.plan else None
         if p and p.plan and nxt is None:
-            if p.can_add_session:           # one more session of two triplets, without training
+            if p.can_add_session:           # one more session without training: short or long route
                 self.start.set_text(f'Усі сесії плану виконано. Додати сесію {p.plan["sessions"] + 1}: '
-                                    f'{protocol.EXTRA_TRIPLETS} трійки, {3 * protocol.EXTRA_TRIPLETS} вимірюваних польотів.')
+                                    'коротка траса (2 трійки, 6 польотів) або довга траса (1 трійка, 3 польоти '
+                                    'по 40 воріт).')
                 self.start.setEnabled(ready)
             else:
                 self.start.set_text('Усі сесії плану виконано.')
@@ -598,20 +606,29 @@ class SessionWindow(QMainWindow):
             p.create(self.profile.checkedButton().property('profile'), p.consent)
         added = None
         if p.next_flight() is None:         # the plan is flown: one more session on request
-            n = p.plan['sessions'] + 1
-            if not p.can_add_session or QMessageBox.question(
-                    self, 'Додаткова сесія',
-                    f'Додати до плану сесію {n}: {protocol.EXTRA_TRIPLETS} трійки '
-                    f'({3 * protocol.EXTRA_TRIPLETS} вимірюваних польотів, без навчання) і почати її?') \
-                    != QMessageBox.Yes:
+            if not p.can_add_session:
                 return
-            added = p.add_session()
+            box = QMessageBox(self)
+            box.setWindowTitle('Додаткова сесія')
+            box.setText(f'Додати до плану сесію {p.plan["sessions"] + 1} і почати її? Навчання в ній немає.')
+            box.setInformativeText(
+                f'Довга траса: 1 трійка, 3 вимірювані польоти по 40 воріт (близько 9 хв кожен), '
+                'з погодою: ясно, хмарно з вітром, дощ із сильним вітром.\n'
+                f'Коротка траса: {protocol.EXTRA_TRIPLETS} трійки, {3 * protocol.EXTRA_TRIPLETS} вимірюваних '
+                'польотів по 12 воріт, як у попередніх сесіях.')
+            long_btn = box.addButton('Довга траса', QMessageBox.AcceptRole)
+            short_btn = box.addButton('Коротка траса', QMessageBox.AcceptRole)
+            box.addButton('Скасувати', QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() not in (long_btn, short_btn):
+                return
+            added = p.add_session('long' if box.clickedButton() is long_btn else 'short')
         self.free = False
         self.session = p.next_session()
         p.log(self.session, 'session_start', participant=p.id, profile=p.plan['profile'])
         if added:
             p.log(self.session, 'session_added', flights=[f.flight for f in added],
-                  triplets=sorted({f.triplet for f in added}))
+                  triplets=sorted({f.triplet for f in added}), route=added[0].route)
         self.current = p.next_flight(self.session)
         self._start_sim(self.current)            # warms up during the camera check, KSS and rest
         self._show_camera()
@@ -858,8 +875,8 @@ class SessionWindow(QMainWindow):
             phase = {'drill': f'навчання · {f.title}', 'practice': f'навчання · {f.title} із 4',
                      'measured': f'вимірюваний політ · {f.title}'}[f.phase]
             self.flight_sub.setText(f'Сесія {f.session} · {phase} · траса {f.course.upper()}')
-            self.task_text.setText((DRILL_TASKS[f.stage] if f.phase == 'drill' else TASK) + CONTROLS
-                                   + RESTART_RULE[f.phase != 'measured'])
+            task = DRILL_TASKS[f.stage] if f.phase == 'drill' else LONG_TASK if f.route == 'long' else TASK
+            self.task_text.setText(task + CONTROLS + RESTART_RULE[f.phase != 'measured'])
         if self.sim_flight != f.flight:
             self._start_sim(f)
         self.show_page('flight')

@@ -184,6 +184,8 @@ def attempt_seconds(folder: Path, face: pd.DataFrame) -> pd.DataFrame | None:
     rows["phase"] = phase
     rows["level"] = meta.get("level") or (name.group(4) if name else None)
     rows["course"] = meta.get("course")
+    # the short route (12 gates, courses a to d) or the long one (40 gates, e to h, with weather)
+    rows["route"] = meta.get("route") or ("long" if str(meta.get("course")) in "efgh" and meta.get("course") else "short")
     rows["counted"] = not folder.name.endswith(("_restarted", "_void", "_repeated"))
     rows["device"] = device
     return rows.reset_index(drop=True)

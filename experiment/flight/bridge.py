@@ -281,7 +281,7 @@ class Flight:
     def __init__(self, mav, variant, level_name, recorder, gates_limit=None, crash_ends=False):
         """crash_ends: a drone that stays flipped ends the flight (measured flights, which are never
         restarted); otherwise the pilot restarts or ends it."""
-        level = course.LEVELS[level_name]
+        level = course.level(variant, level_name)
         self.crash_ends = crash_ends
         self.crash_ended = False                # the flight was ended because the drone stayed flipped
         self.crash_ended_at = None

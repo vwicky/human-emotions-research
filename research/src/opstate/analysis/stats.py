@@ -68,11 +68,13 @@ def samples(seconds: pd.DataFrame, look_back: int = LOOK_BACK, look_ahead: int =
         x.insert(1, "attempt", attempt)
         x["sec"] = g.sec
         x["level"], x["phase"], x["has_face"] = g.level[0], g.phase[0], bool(g.has_face[0])
+        x["route"] = g.route[0] if "route" in g else "short"
         x["level_n"] = LEVELS.get(g.level[0], 0)
         parts.append(x.iloc[look_back + guard:].dropna(subset=["hit"]))
     out = pd.concat(parts, ignore_index=True)
     out[list(OUTCOMES)] = out[list(OUTCOMES)].astype(bool)
-    out["stratum"] = out.user + "/" + out.level
+    # a level means something else on the long route (weather, stronger wind), so it is its own stratum
+    out["stratum"] = out.user + "/" + np.where(out.route == "short", "", out.route + " ") + out.level
     out["group"] = out.user + "/" + out.attempt
     return out
 

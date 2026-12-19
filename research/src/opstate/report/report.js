@@ -802,6 +802,10 @@ function drawMap(box, rec, f) {
       svg.append(s('rect', {x: X(b.x), y: Y(b.y + b.h), width: b.w * k, height: b.h * k, fill: '#dedede', rx: 2}));
       if (b.name === 'barn') svg.append(s('text', {x: X(b.x + b.w) + 4, y: Y(b.y + b.h / 2) + 4, text: 'barn'}));
     }
+    for (const b of course.shapes || []) {
+      if (b.r) svg.append(s('circle', {cx: X(b.x), cy: Y(b.y), r: Math.max(2, b.r * k), fill: '#dedede'}));
+      else svg.append(s('polygon', {points: b.points.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' '), fill: '#dedede'}));
+    }
     const sheds = course.buildings.filter(b => b.name === 'shed');
     if (sheds.length) { const b = sheds.reduce((a, c) => c.x < a.x ? c : a); svg.append(s('text', {x: X(b.x) - 4, y: Y(b.y + b.h / 2) + 4, 'text-anchor': 'end', text: 'alley'})); }
     for (const p of course.poles) svg.append(s('circle', {cx: X(p[0]), cy: Y(p[1]), r: 2.5, fill: 'var(--ink-2)'}));

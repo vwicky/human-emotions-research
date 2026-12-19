@@ -31,13 +31,15 @@ from sim import course  # noqa: E402
 from sim.director import SimDirector  # noqa: E402
 
 BATTERY_DRAIN_S = 600      # simulated full discharge time: a flight uses 15 to 25 % of the battery
+SHORT_ROUTE_M = 318.0      # the route the discharge time was set for; a longer route gets a larger battery
 BATTERY_FLOOR_PCT = 50
 SDLOG_ARMED_ONLY = 0       # PX4 writes its own flight log (ULog) only while armed (default: from boot)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--course', choices=sorted(course.VARIANTS), default='a')
+    ap.add_argument('--course', choices=sorted(course.VARIANTS), default='a',
+                    help='a to d: the short route (12 gates); e to h: the long route (40 gates)')
     ap.add_argument('--level', choices=list(course.LEVELS), default='medium')
     ap.add_argument('--participant', default='P00')
     ap.add_argument('--flight', type=int, default=0, help='flight number in the plan (0: outside a plan)')
@@ -57,13 +59,15 @@ def main():
     stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
     folder = Path(args.folder) if args.folder else \
         Path(args.out) / args.participant / f'{stamp}_f{args.flight:02d}_{args.course}_{args.level}'
-    level = course.LEVELS[args.level]
+    level = course.level(args.course, args.level)
+    # the same share of the battery per flight on the long route as on the short one
+    drain = BATTERY_DRAIN_S * max(1.0, course.route_length(args.course) / SHORT_ROUTE_M)
 
     print(f'connecting to PX4 and Gazebo world {world} ...', flush=True)
     mav = MavLink()
     if not mav.wait_autopilot():
         sys.exit('no PX4 heartbeat on udp 14540: is the simulator running?')
-    mav.param_set('SIM_BAT_DRAIN', BATTERY_DRAIN_S)
+    mav.param_set('SIM_BAT_DRAIN', drain)
     mav.param_set('SIM_BAT_MIN_PCT', BATTERY_FLOOR_PCT)
     mav.param_set_int('SDLOG_MODE', SDLOG_ARMED_ONLY)     # stored by PX4, used from its next start
     mav.param_set('COM_DISARM_LAND', 0.0)     # no auto-disarm: the delivery landing must not end the flight
@@ -75,6 +79,8 @@ def main():
         'participant': args.participant, 'flight': args.flight, 'onboarding': args.phase != 'measured',
         'phase': args.phase, 'stage': args.stage, 'triplet': args.triplet,
         'course': args.course, 'level': args.level, 'world': world, 'seed': seed,
+        'route': course.route(args.course), 'route_m': round(course.route_length(args.course), 1),
+        'weather': level.weather,
         'gate_opening_m': level.gate_opening, 'wind_mean_ms': level.wind_mean, 'gust_peak_ms': level.gust_peak,
         'wind_direction_rad': director.wind.direction, 'drone_model': director.model, 'started': stamp,
         'plan_on_map': plan_shown,
@@ -94,13 +100,15 @@ def main():
                   forced_descent=lambda sec: console.forced_descent(sec),
                   coach=lambda what, d: console.coach(what, d), upset=lambda: flight.in_upset)
     distractions = DistractionManager(args.level, args.phase, args.stage, np.random.default_rng(seed + 1), ctx,
-                                      recorder, flight.route_length)
+                                      recorder, flight.route_length,
+                                      gates_end=course.gates_end(args.course) if course.route(args.course) == 'long'
+                                      else None)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else
                       f'Pilot console - course {args.course.upper()}, {args.level}, flight {args.flight}',
                       session=args.session, drill=drill,
                       briefing=drill or (args.phase if args.phase in ('practice', 'free') else None),
-                      free=args.phase == 'free', restartable=not measured)
+                      free=args.phase == 'free', restartable=not measured, weather=level.weather, seed=seed)
 
     result = {}
 

@@ -355,7 +355,7 @@ class AltitudeReport(Distraction):
         if action not in self.answers_to:
             return False
         band = int(action[-1])
-        z = ctx.mav.state.position[2]
+        z = ctx.mav.state.height             # above the ground under the drone, as the pilot's display shows it
         lo, hi = ALT_BANDS[band - 1]
         ctx.radio.reply(f'{CALLSIGN}, altitude band {band}.')
         if lo <= z < hi:
@@ -417,7 +417,7 @@ class Airspace(_HoldTask):
         self.clear_text = f'{CALLSIGN}, traffic clear. Resume own navigation.'
 
     def condition(self, ctx):
-        z = ctx.mav.state.position[2]
+        z = ctx.mav.state.height
         return z > self.limit if self.above else z < self.limit
 
 

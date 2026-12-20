@@ -48,6 +48,13 @@ class VehicleState:
     landed: int = 0                         # MAV_LANDED_STATE: 1 on ground, 2 in air, 3 takeoff, 4 landing
     boot_ms: int = 0
     messages: list = field(default_factory=list)
+    ground: float = 0.0                     # height of the ground under the drone, m above the start pad
+
+    @property
+    def height(self):
+        """Height above the ground under the drone, m. On level ground it is the z of the position;
+        on the hill route the two differ, and everything that means 'how high am I' uses this."""
+        return float(self.position[2]) - self.ground
 
 
 class MavLink:
@@ -56,6 +63,7 @@ class MavLink:
     def __init__(self, url='udpin:0.0.0.0:14540'):
         self.conn = mavutil.mavlink_connection(url, source_system=255, source_component=190)
         self.state = VehicleState()
+        self.variant = None                 # course variant of the flight (set by Flight): gives the ground
 
     def wait_autopilot(self, timeout=30):
         end = time.time() + timeout
@@ -75,6 +83,7 @@ class MavLink:
                 s.armed = bool(m.base_mode & mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED)
             elif kind == 'LOCAL_POSITION_NED':
                 s.position = np.array([m.y, m.x, -m.z])
+                s.ground = course.ground(self.variant, m.y, m.x) if self.variant else 0.0
                 s.velocity = np.array([m.vy, m.vx, -m.vz])
                 s.boot_ms = m.time_boot_ms
             elif kind == 'ATTITUDE':
@@ -218,7 +227,8 @@ class GateTracker:
 
 
 def route_points(variant):
-    """Ideal route: start pad, gate centres, delivery, landing pad (at a takeoff height of 2.5 m)."""
+    """Ideal route: start pad, gate centres, delivery, landing pad (at a takeoff height of 2.5 m; the
+    three pads stand on level ground at the height of the start)."""
     pts = [(0.0, 0.0, 2.5)] + [(g.x, g.y, g.z) for g in course.gates(variant)]
     pts.append((*course.delivery(variant), 2.5))
     pts.append((*course.landing_pad(variant), 2.5))
@@ -242,6 +252,7 @@ TELEMETRY_FIELDS = [
     'stick_pitch', 'stick_roll', 'stick_climb', 'stick_yaw',
     'wind_speed', 'wind_dir', 'wind_gust', 'wind_fx', 'wind_fy',
     'next_gate', 'route_dev', 'route_m', 'view',
+    'height',               # above the ground under the drone (equal to z on level ground; added 20 Dec 2026)
 ]
 
 
@@ -288,6 +299,7 @@ class Flight:
         self._upset_since = None
         self.mav, self.recorder = mav, recorder
         self.variant, self.level = variant, level
+        mav.variant = variant                   # the state now knows the ground under the drone
         self.tracker = GateTracker(variant, level.gate_opening, gates_limit)
         self.route = route_points(variant)
         legs = np.linalg.norm(np.diff(self.route[:, :2], axis=0), axis=1)
@@ -324,7 +336,7 @@ class Flight:
         self.was_armed = s.armed
         if s.armed and not self.sim_error and (not np.all(np.isfinite(s.position))
                                                or float(np.linalg.norm(s.velocity)) > SIM_ERROR_SPEED
-                                               or s.position[2] < SIM_ERROR_DEPTH):
+                                               or s.height < SIM_ERROR_DEPTH):
             self.sim_error = True
             self.recorder.event('sim_error', speed=float(np.linalg.norm(s.velocity)),
                                 x=float(s.position[0]), y=float(s.position[1]), z=float(s.position[2]))
@@ -332,7 +344,7 @@ class Flight:
             return                  # nothing after a physics failure is flight data
 
         dev = float('nan')
-        if s.armed and s.position[2] > 0.5:
+        if s.armed and s.height > 0.5:
             dev = distance_to_route(s.position, self.route)
             self.deviation.append(dev)
             self.rates.append(s.rates)
@@ -344,7 +356,7 @@ class Flight:
         if s.armed and abs(s.accel - GRAVITY) > IMPACT_ACCEL and now - self._last_impact > 1.0:
             self.impacts += 1
             self._last_impact = now
-            self.recorder.event('impact', accel=s.accel, z=float(s.position[2]))
+            self.recorder.event('impact', accel=s.accel, z=float(s.position[2]), height=round(s.height, 2))
         self._ground(s, now)
         while s.messages:
             t, text, severity = s.messages.pop(0)
@@ -366,7 +378,7 @@ class Flight:
             wind_speed=f'{wind.speed:.3f}', wind_dir=f'{wind.direction:.4f}', wind_gust=f'{wind.gust:.3f}',
             wind_fx=f'{wind.force[0]:.3f}', wind_fy=f'{wind.force[1]:.3f}',
             next_gate=self.tracker.next_gate or 0, route_dev='' if math.isnan(dev) else f'{dev:.3f}',
-            route_m=f'{self.progress:.1f}', view=view)
+            route_m=f'{self.progress:.1f}', view=view, height=f'{s.height:.3f}')
 
     def _advance(self, p):
         """Route progress: the leg follows from the gates settled and the delivery, the place on the
@@ -381,7 +393,7 @@ class Flight:
     def _ground(self, s, now):
         """Delivery and the end of the flight. PX4's own disarm after landing is switched off
         (COM_DISARM_LAND 0), so a landing in the farm yard does not end the flight."""
-        if s.armed and s.position[2] > 1.0:
+        if s.armed and s.height > 1.0:
             self._airborne = True
         if not (s.armed and self._airborne and s.landed == ON_GROUND):
             self._ground_since = None

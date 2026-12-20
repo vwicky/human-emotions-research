@@ -155,18 +155,23 @@ def course_layout(variant, level, opening=None) -> dict | None:
     course = course_module()
     try:
         gates = course.gates(variant)
-        long = getattr(course, "route", lambda v: "short")(variant) == "long"
+        long = getattr(course, "route", lambda v: "short")(variant) in ("long", "hills")
         lvl = course.level(variant, level) if hasattr(course, "level") and level in course.LEVELS else course.LEVELS.get(level)
         opening = opening or (lvl.gate_opening if lvl else 3.0)
         layout = {
             "variant": variant, "level": level, "opening": opening,
-            "gates": [{"n": g.number, "x": g.x, "y": g.y, "z": g.z, "yaw": g.yaw} for g in gates],
+            "gates": [{"n": g.number, "x": g.x, "y": g.y, "z": g.z - getattr(g, "ground", 0.0), "yaw": g.yaw} for g in gates],
             "poles": [list(p) for p in course.poles(variant)],
             "delivery": {"xy": list(course.delivery(variant)), "r": course.DELIVERY_RADIUS},
             "landing": {"xy": list(course.landing_pad(variant)), "r": 1.5},
             "buildings": [],
             "shapes": [],           # buildings that stand at an angle (the long route): polygons and circles
+            "hills": [],            # the hill route: foot circle and height of each hill
         }
+        if getattr(course, "route", lambda v: "short")(variant) == "hills":
+            for hx, hy, foot, height in course.HILL_DOMES:
+                cx, cy, _ = course.place(variant, hx, hy)
+                layout["hills"].append({"x": cx, "y": cy, "r": foot, "h": height})
 
         def box(name, x, y, width, depth):
             cx, cy, _ = course.place(variant, x, y)
@@ -413,6 +418,8 @@ def read_flight(folder: Path) -> dict:
         for column in ("x", "y", "z"):
             if column in tel:
                 track[column] = tel[column].to_numpy()[keep]
+        if "height" in tel and tel.height.notna().any():        # the hill route: height above the ground
+            track["z"] = tel.height.fillna(tel.z).to_numpy()[keep]
         if all(c in tel for c in ("vx", "vy", "vz")):
             track["speed"] = np.sqrt(tel.vx ** 2 + tel.vy ** 2 + tel.vz ** 2).to_numpy()[keep]
         flight["track"] = track if "x" in track and "y" in track else None

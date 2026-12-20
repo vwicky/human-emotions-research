@@ -14,6 +14,11 @@ two silos and two slaloms. It is flown like the short one; its levels also set t
 and calm, overcast with wind, rain with strong wind). The short route stays as it is: training
 and the flights of sessions 1 to 4 are on it.
 
+The hill route (decided 20 Dec 2026, variants i to l) is the long route on ground with hills: low
+round hills rise from the level land, and some gates stand on their slopes. Everything else is
+as on the long route, which stays as it was flown in session 5. A gate keeps its height above the
+ground under it, so its height in the world is the ground plus that height.
+
 Coordinates are Gazebo world coordinates (ENU, metres): x east, y north, z up.
 The drone spawns at the origin, on the start pad, facing east.
 """
@@ -133,6 +138,63 @@ def _line_yaw(points, number):
 
 LONG_FIXED_YAW = {n: _line_yaw(LONG_GATES, n) for n in (*LONG_BARNS, *LONG_ALLEYS, *LONG_SILOS)}
 
+# ---------------------------------------------------------------- the hills (variants i to l)
+# Round hills of the base layout: centre, radius of the foot and height, m. Each hill is the cap of a
+# large ball buried in the level land, so its height at a point is a closed formula that the picture,
+# the placing of everything that stands on it and the flight program share. The simulator used here
+# cannot collide with a free surface (a triangle mesh stops the physics, a heightmap lies in the wrong
+# place; tested 20 Dec 2026), so for the physics a hill is tiled with flat slabs (build_long.py), a
+# few centimetres off the round form. The hills keep clear of the pads, of the buildings on the route
+# and of the delivery farm, which stand on level ground (checked when the worlds are built). The first
+# nine lie on the route or inside its loop, the last four away from it.
+HILL_DOMES = [
+    # on the route
+    (106.0, 46.0, 50.0, 4.5),       # gates 3 to 6
+    (108.0, 172.0, 39.0, 4.0),      # gates 8 to 10 and the start of the first slalom
+    (28.0, 214.0, 32.0, 3.0),       # gates 12 and 13
+    (-84.0, 212.0, 48.0, 5.5),      # gates 16 to 19
+    (-146.0, 94.0, 35.0, 4.0),      # gates 22 to 24
+    (-168.0, -52.0, 44.0, 5.0),     # gates 28 to 30
+    (-92.0, -124.0, 40.0, 4.0),     # gates 32 and 33
+    (30.0, -78.0, 38.0, 4.0),       # gates 38 to 40
+    # around it: a wooded hill inside the loop and higher ones outside
+    (-20.0, 110.0, 58.0, 7.0),
+    (270.0, 95.0, 50.0, 7.0),
+    (-20.0, -215.0, 60.0, 9.0),
+    (-190.0, 262.0, 52.0, 8.0),
+    (-255.0, 150.0, 65.0, 10.0),
+]
+
+
+def dome_ball(foot, height):
+    """Radius of the ball whose cap of this height has this foot radius."""
+    return (foot * foot + height * height) / (2.0 * height)
+
+
+def hills_at(x, y):
+    """Height of the hill ground at a point of the base layout, m (0 on the level land)."""
+    best = 0.0
+    for cx, cy, foot, height in HILL_DOMES:
+        d2 = (x - cx) ** 2 + (y - cy) ** 2
+        if d2 < foot * foot:
+            ball = dome_ball(foot, height)
+            best = max(best, math.sqrt(ball * ball - d2) - (ball - height))
+    return best
+
+
+def hill_normal(x, y):
+    """Unit vector square to the hill ground at a point of the base layout (up on the level land)."""
+    best, normal = 0.0, (0.0, 0.0, 1.0)
+    for cx, cy, foot, height in HILL_DOMES:
+        d2 = (x - cx) ** 2 + (y - cy) ** 2
+        if d2 < foot * foot:
+            ball = dome_ball(foot, height)
+            up = math.sqrt(ball * ball - d2)
+            if up - (ball - height) > best:
+                best, normal = up - (ball - height), ((x - cx) / ball, (y - cy) / ball, up / ball)
+    return normal
+
+
 VARIANTS = {          # (mirror y, turn by 180 degrees)
     'a': (False, False),
     'b': (True, False),
@@ -143,18 +205,37 @@ VARIANTS = {          # (mirror y, turn by 180 degrees)
     'f': (True, False),
     'g': (False, True),
     'h': (True, True),
+    # the hill route: the long route on ground with hills
+    'i': (False, False),
+    'j': (True, False),
+    'k': (False, True),
+    'l': (True, True),
 }
-SHORT, LONG = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h')
+SHORT, LONG, HILLS = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h'), ('i', 'j', 'k', 'l')
+ROUTES = {'short': SHORT, 'long': LONG, 'hills': HILLS}
 
 
 def route(variant):
-    """'short' (12 gates, variants a to d) or 'long' (40 gates, variants e to h)."""
-    return 'long' if variant in LONG else 'short'
+    """'short' (12 gates, variants a to d), 'long' (40 gates, e to h) or 'hills' (the long route on
+    ground with hills, i to l)."""
+    return 'hills' if variant in HILLS else 'long' if variant in LONG else 'short'
+
+
+def long_layout(variant):
+    """True for the routes that use the layout of 40 gates (long and hills)."""
+    return variant in LONG or variant in HILLS
+
+
+def ground(variant, x, y):
+    """Height of the ground at a point of the world of a variant, m above the start pad."""
+    if variant not in HILLS:
+        return 0.0
+    return hills_at(*_transform(x, y, *VARIANTS[variant]))      # the placing is its own inverse
 
 
 def _base(variant):
     """Gates, yaw of the gates in buildings, poles, landing pad and delivery of the base layout."""
-    if variant in LONG:
+    if long_layout(variant):
         return LONG_GATES, LONG_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
     return BASE_GATES, FIXED_YAW, BASE_POLES, LANDING_PAD, DELIVERY
 
@@ -196,7 +277,7 @@ LONG_LEVELS = {
 
 def level(variant, name):
     """The level of a flight: the route decides what a level means."""
-    return (LONG_LEVELS if variant in LONG else LEVELS)[name]
+    return (LONG_LEVELS if long_layout(variant) else LEVELS)[name]
 
 
 @dataclass(frozen=True)
@@ -204,8 +285,9 @@ class Gate:
     number: int
     x: float
     y: float
-    z: float
+    z: float              # height of the gate centre in the world
     yaw: float            # direction of travel through the gate, rad (0 = east)
+    ground: float = 0.0   # height of the ground under the gate (z minus this is its height above the ground)
 
 
 def _transform(x, y, mirror, turn):
@@ -232,7 +314,8 @@ def gates(variant):
                          math.cos(heading_in) + math.cos(heading_out))
         if i + 1 in fixed_yaw:
             yaw = fixed_yaw[i + 1] * (-1 if mirror else 1) + (math.pi if turn else 0.0)
-        result.append(Gate(i + 1, x, y, z, yaw))
+        under = ground(variant, x, y)
+        result.append(Gate(i + 1, x, y, z + under, yaw, under))
     return result
 
 

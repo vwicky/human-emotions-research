@@ -320,12 +320,16 @@ TASK = ('<b>Завдання.</b> Злетіть і пролетіть кріз�
         'ферми, дочекайтеся напису DELIVERED (3 с), злетіть і сядьте на майданчик H. Відповідайте на радіо та '
         'тривоги.<br><br>')
 LONG_TASK = ('<b>Завдання (довга траса).</b> Злетіть і пролетіть крізь ворота 1–40 по порядку; політ триває '
-             'близько 9 хвилин. Ворота 7 і 26 стоять усередині комор: влетіть в одні двері й вилетіть в інші. '
+             '5–7 хвилин. Ворота 7 і 26 стоять усередині комор: влетіть в одні двері й вилетіть в інші. '
              'Ворота 14 і 35 стоять у провулках між сараями, ворота 21 між двома силосними баштами. Після воріт '
              '10 і 30 стоять стовпчики слалому: оминайте їх по черзі з різних боків. Після воріт 40 доставте '
              'вантаж: сядьте на жовтий майданчик DROP на подвір\'ї ферми, дочекайтеся напису DELIVERED (3 с), '
              'злетіть і сядьте на майданчик H. Погода залежить від польоту: ясно, хмарно з вітром або дощ із '
              'сильним вітром. Відповідайте на радіо та тривоги.<br><br>')
+HILLS_NOTE = ('<b>Траса з пагорбами.</b> Це довга траса на місцевості з пагорбами: частина воріт стоїть на '
+              'схилах, а за гребенем пагорба наступних воріт спершу не видно. Дрон сам тримає висоту над рівнем '
+              'старту, а не над землею, тому перед пагорбом треба набирати висоту, а за ним знижуватися. '
+              'ALT на екрані пілота показує висоту над землею під дроном.<br><br>')
 DRILL_TASKS = {
     1: ('<b>Вправа 1: керування.</b> Злетіть, пролетіть крізь ворота 1–3, розверніться і сядьте на майданчик H. '
         'Більше в цій вправі нічого не відбувається.<br><br>'),
@@ -570,8 +574,8 @@ class SessionWindow(QMainWindow):
         if p and p.plan and nxt is None:
             if p.can_add_session:           # one more session without training: short or long route
                 self.start.set_text(f'Усі сесії плану виконано. Додати сесію {p.plan["sessions"] + 1}: '
-                                    'коротка траса (2 трійки, 6 польотів) або довга траса (1 трійка, 3 польоти '
-                                    'по 40 воріт).')
+                                    'коротка траса (2 трійки, 6 польотів), довга траса або траса з пагорбами '
+                                    '(1 трійка, 3 польоти по 40 воріт).')
                 self.start.setEnabled(ready)
             else:
                 self.start.set_text('Усі сесії плану виконано.')
@@ -613,17 +617,19 @@ class SessionWindow(QMainWindow):
             box.setWindowTitle('Додаткова сесія')
             box.setText(f'Додати до плану сесію {p.plan["sessions"] + 1} і почати її? Навчання в ній немає.')
             box.setInformativeText(
-                f'Довга траса: 1 трійка, 3 вимірювані польоти по 40 воріт (близько 9 хв кожен), '
+                'Траса з пагорбами: довга траса на місцевості з пагорбами, 1 трійка, 3 вимірювані польоти по '
+                '40 воріт, з погодою.\n'
+                f'Довга траса: 1 трійка, 3 вимірювані польоти по 40 воріт (5–7 хв кожен), '
                 'з погодою: ясно, хмарно з вітром, дощ із сильним вітром.\n'
                 f'Коротка траса: {protocol.EXTRA_TRIPLETS} трійки, {3 * protocol.EXTRA_TRIPLETS} вимірюваних '
                 'польотів по 12 воріт, як у попередніх сесіях.')
-            long_btn = box.addButton('Довга траса', QMessageBox.AcceptRole)
-            short_btn = box.addButton('Коротка траса', QMessageBox.AcceptRole)
+            routes = {box.addButton(text, QMessageBox.AcceptRole): route for text, route in
+                      (('Траса з пагорбами', 'hills'), ('Довга траса', 'long'), ('Коротка траса', 'short'))}
             box.addButton('Скасувати', QMessageBox.RejectRole)
             box.exec()
-            if box.clickedButton() not in (long_btn, short_btn):
+            if box.clickedButton() not in routes:
                 return
-            added = p.add_session('long' if box.clickedButton() is long_btn else 'short')
+            added = p.add_session(routes[box.clickedButton()])
         self.free = False
         self.session = p.next_session()
         p.log(self.session, 'session_start', participant=p.id, profile=p.plan['profile'])
@@ -876,7 +882,8 @@ class SessionWindow(QMainWindow):
             phase = {'drill': f'навчання · {f.title}', 'practice': f'навчання · {f.title} із 4',
                      'measured': f'вимірюваний політ · {f.title}'}[f.phase]
             self.flight_sub.setText(f'Сесія {f.session} · {phase} · траса {f.course.upper()}')
-            task = DRILL_TASKS[f.stage] if f.phase == 'drill' else LONG_TASK if f.route == 'long' else TASK
+            task = (DRILL_TASKS[f.stage] if f.phase == 'drill' else HILLS_NOTE + LONG_TASK if f.route == 'hills'
+                    else LONG_TASK if f.route == 'long' else TASK)
             self.task_text.setText(task + CONTROLS + RESTART_RULE[f.phase != 'measured'])
         if self.sim_flight != f.flight:
             self._start_sim(f)

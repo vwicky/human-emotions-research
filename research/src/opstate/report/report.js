@@ -797,6 +797,8 @@ function drawMap(box, rec, f) {
   for (const e of f.events) if (e.event === 'gate') results[e.gate] = e;
   const total = f.summary && ok(f.summary.gates_total) ? f.summary.gates_total : null;
   if (course) {
+    // the hill route: each hill as its foot circle, under everything else
+    for (const hill of course.hills || []) svg.append(tipOn(s('circle', {cx: X(hill.x), cy: Y(hill.y), r: hill.r * k, fill: 'rgba(0,0,0,0.035)', stroke: 'var(--grid)', 'stroke-dasharray': '3 3'}), 'Hill', [{name: 'height', value: fmt.n(hill.h, 1) + ' m'}, {name: 'across', value: fmt.n(2 * hill.r, 0) + ' m'}]));
     svg.append(s('path', {d: 'M' + course.route.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('L'), fill: 'none', stroke: 'var(--grid)', 'stroke-width': 6, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
     for (const b of course.buildings) {
       svg.append(s('rect', {x: X(b.x), y: Y(b.y + b.h), width: b.w * k, height: b.h * k, fill: '#dedede', rx: 2}));

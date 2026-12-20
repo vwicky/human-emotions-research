@@ -218,14 +218,15 @@ class FlightSound:
             else:
                 channel.set_volume(0.0)
 
-    def impact(self, position, accel):
-        """Play the sound of what was hit; returns (object, material, distance) for the log."""
+    def impact(self, position, accel, height=None):
+        """Play the sound of what was hit; returns (object, material, distance) for the log.
+        `height` is the height above the ground (the z of the position when not given)."""
         hit = nearest(self.solids, position)
         if hit is not None and hit[0] <= NEAR:
             distance, name, material = hit
         else:
             # nothing solid nearby: a touchdown or a fall on the ground; anything else gets a plain knock
-            on_ground = position[2] < 1.0
+            on_ground = (position[2] if height is None else height) < 1.0
             distance, name, material = (hit[0] if hit else None), ('ground' if on_ground else 'unknown'), \
                 ('ground' if on_ground else 'wood')
         if self.ok and self.on:

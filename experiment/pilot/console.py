@@ -236,7 +236,7 @@ class Console:
                 self.coaching = None
 
     def _band_hint(self):
-        z = self.mav.state.position[2]
+        z = self.mav.state.height
         band = next(k for k, (lo, hi) in enumerate(ALT_BANDS) if lo <= z < hi)
         names = BUTTONS[self.device]
         return f'ALT is {max(z, 0):.1f} m now: press {names["band"][band]}\n{names["bands"]}'
@@ -272,7 +272,7 @@ class Console:
         self.lost_until = time.time() + seconds
 
     def forced_descent(self, seconds):
-        if self.mav.state.position[2] > FORCED_DESCENT_FLOOR:
+        if self.mav.state.height > FORCED_DESCENT_FLOOR:
             self.mav.land()
             self.descent_until = time.time() + seconds
 
@@ -439,7 +439,7 @@ class Console:
 
         # top left: flight state
         self._lines([(f'{s.mode}   {"ARMED" if s.armed else "DISARMED"}', self.font, ACCENT if s.armed else FG),
-                     (f'ALT {s.position[2]:5.1f} m   SPD {speed:4.1f} m/s', self.font, FG)], (16, 14))
+                     (f'ALT {s.height:5.1f} m   SPD {speed:4.1f} m/s', self.font, FG)], (16, 14))
 
         # top centre: timer, next target, gates
         t = now - f.t_armed if f.t_armed and not f.finished else 0
@@ -646,7 +646,7 @@ class Console:
             locked = now < self.hold_until or self.descent_until is not None
             self.mav.sticks(*((0.0, 0.0, 0.0, 0.0) if locked else sticks))
             s = self.mav.state
-            if self.descent_until is not None and (now > self.descent_until or s.position[2] < FORCED_DESCENT_FLOOR):
+            if self.descent_until is not None and (now > self.descent_until or s.height < FORCED_DESCENT_FLOOR):
                 self.descent_until = None
                 self.mav.position_mode()                # control returns to the pilot
             if summary is None:
@@ -670,7 +670,7 @@ class Console:
                 speed = math.hypot(s.velocity[0], s.velocity[1])
                 self.distractions.update(now, {
                     'x': round(float(s.position[0]), 2), 'y': round(float(s.position[1]), 2),
-                    'z': round(float(s.position[2]), 2), 'speed': round(speed, 2),
+                    'z': round(float(s.position[2]), 2), 'height': round(s.height, 2), 'speed': round(speed, 2),
                     'next_gate': self.flight.tracker.next_gate or 0, 'view': self.view}, self.flight.progress)
                 if self.flight.sim_error:
                     self.toast = ('SIMULATOR ERROR - THE FLIGHT IS STOPPED', now)
@@ -686,7 +686,7 @@ class Console:
                               max(abs(s.attitude[0]), abs(s.attitude[1])), sticks[2], self.radio.speaking)
             if self.flight.impacts > self._impacts_heard:
                 self._impacts_heard = self.flight.impacts
-                thing, material, distance = self.sound.impact(s.position, s.accel)
+                thing, material, distance = self.sound.impact(s.position, s.accel, s.height)
                 self.flight.recorder.event('impact_object', object=thing, material=material,
                                            distance=None if distance is None else round(distance, 2))
             self._draw_video()

@@ -35,7 +35,17 @@ After four sessions on the short route the author knew its four layouts: 31, 23,
 
 The weather goes with the level and is not a factor of its own: a level stays one bundle of load (opening, wind, events and now weather), the triplet design and the analysis stay as they are, and a separate weather factor would need nine kinds of flight of 9 minutes each. The rain and the clouds load the eyes only; the wind moves the drone. Events are planned as on the short route with the same number per metre of route (so about 3.8 times as many per flight), up to shortly after the last gate; the simulated battery is larger by the same factor.
 
-A session on the long route is one triplet: three measured flights, easy, medium and hard in random order, without training. It is offered next to the short session when a plan is flown to the end. The rotation over the layouts is the one of the plan, counted over the long triplets only, so four long sessions fly every level on every layout once. The short route stays for the training and as its own set of flights; in the analysis a level of the long route is a stratum of its own.
+A session on the long route is one triplet: three measured flights, easy, medium and hard in random order, without training (the author's first three took 278, 330 and 425 s, not the 9 minutes estimated). It is offered next to the short session when a plan is flown to the end. The rotation over the layouts is the one of the plan, counted over the long triplets only, so four long sessions fly every level on every layout once. The short route stays for the training and as its own set of flights; in the analysis a level of the long route is a stratum of its own.
+
+## The hill route (added 20 Dec 2026)
+
+The author asked for ground with hills. The hill route is the long route (the same 40 gates, buildings, slaloms, levels and weather) on land with thirteen low round hills: eight on the route (3 to 5.5 m high, 64 to 100 m across at the foot, slopes up to about 23 % at the foot), one wooded hill inside the loop and four higher ones outside. 26 of the 40 gates stand on a slope; a gate keeps its height above the ground under it. The pads, the buildings on the route and the delivery farm stand on level ground. It is a route of its own (courses i to l), so the long route stays as it was flown in session 5.
+
+What it asks of the pilot: in Position mode PX4 holds the height above the start, not above the ground, so the pilot climbs before a hill and descends behind it; and the gates behind a crest are hidden until the drone is over it. The pilot window shows the height above the ground under the drone (ALT), and the altitude call (D2), the traffic advisory (D3) and the forced descent use this height. Telemetry has a new column `height` (above the ground) next to `z` (above the start); on the other routes the two are equal.
+
+Why round hills: the simulator of this setup cannot collide with a free surface. A triangle-mesh ground stops the physics, and a heightmap lies in the wrong place (bodies hang above it or fall through; tested 20 Dec 2026). A hill is therefore the cap of a ball, a closed formula shared by the picture, the placing of gates, trees and hedges, and the flight program. For the physics a ball itself is not safe either: a box that meets it with a corner falls through, and the drone is made of boxes. So each hill is tiled with flat slabs (8 m on the route, 16 m away from it), within 4 cm of the round form on the route.
+
+A session on the hill route is one triplet, like on the long route, with its own rotation over the four layouts; in the analysis its levels are strata of their own.
 
 ## Users, free flights and the session window
 

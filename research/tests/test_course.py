@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 EXPERIMENT = Path(__file__).resolve().parents[2] / "experiment"
 sys.path.insert(0, str(EXPERIMENT))
@@ -98,3 +99,74 @@ def test_events_of_a_short_flight_are_planned_as_before():
     events = distractions.plan("hard", "measured", None, np.random.default_rng(7), 317.9)
     assert 6 <= sum(kind != "D9" for _, kind, _ in events) <= 7
     assert all(at <= distractions.ROUTE_LAST * 317.9 for at, _, _ in events)
+
+
+# ---------------------------------------------------------------- the hill route (variants i to l)
+
+def test_hill_route_is_the_long_route_on_hills():
+    assert course.route("i") == "hills" and course.long_layout("i") and not course.long_layout("a")
+    for flat, hilly in zip(course.LONG, course.HILLS):
+        a, b = course.gates(flat), course.gates(hilly)
+        assert [(g.x, g.y, g.yaw) for g in a] == [(g.x, g.y, g.yaw) for g in b]
+        # a gate keeps its height above the ground under it
+        assert all(abs((h.z - h.ground) - f.z) < 1e-9 for f, h in zip(a, b))
+        assert all(abs(h.ground - course.ground(hilly, h.x, h.y)) < 1e-9 for h in b)
+        assert course.route_length(flat) == course.route_length(hilly)
+        assert course.level(hilly, "hard") == course.level(flat, "hard")
+    on_slope = [g.number for g in course.gates("i") if g.ground > 0.5]
+    assert 20 <= len(on_slope) <= 30                    # most of the route goes over hills
+    assert all(g.ground == 0 for v in course.SHORT + course.LONG for g in course.gates(v))
+
+
+def test_ground_is_the_same_hill_in_every_layout():
+    for x, y in [(106.0, 46.0), (-84.0, 212.0), (0.0, 0.0), (-150.0, 20.0)]:
+        here = course.hills_at(x, y)
+        for variant in course.HILLS:
+            px, py, _ = course.place(variant, x, y)
+            assert abs(course.ground(variant, px, py) - here) < 1e-9
+    assert course.ground("e", 106.0, 46.0) == 0.0 and course.ground("a", 106.0, 46.0) == 0.0
+    cx, cy, foot, height = course.HILL_DOMES[0]
+    assert abs(course.hills_at(cx, cy) - height) < 1e-9
+    assert course.hills_at(cx + foot + 0.01, cy) == 0.0
+    assert 0 < course.hills_at(cx + foot - 1.0, cy) < 0.5
+    nx, ny, nz = course.hill_normal(cx + 20.0, cy)
+    assert nx > 0 and ny == 0 and abs(nx * nx + nz * nz - 1) < 1e-9
+    assert course.hill_normal(0.0, 0.0) == (0.0, 0.0, 1.0)
+
+
+def test_pads_and_buildings_stand_on_level_ground():
+    def level(x, y, radius):
+        return all(course.hills_at(x + r * math.cos(a), y + r * math.sin(a)) == 0
+                   for r in (0.0, radius / 2, radius) for a in np.arange(24) * math.pi / 12)
+
+    assert level(0.0, 0.0, 10.0) and level(*course.LONG_LANDING_PAD, 8.0)
+    assert level(course.LONG_DELIVERY[0] + 9.0, course.LONG_DELIVERY[1] + 4.0, 26.0)        # the delivery farm
+    for n, radius in [(n, 19.0) for n in course.LONG_BARNS] + [(n, 18.0) for n in course.LONG_ALLEYS] \
+            + [(n, 13.0) for n in course.LONG_SILOS]:
+        assert level(*course.LONG_GATES[n - 1][:2], radius), n
+    domes = course.HILL_DOMES
+    for i, a in enumerate(domes):                       # no two hills run into each other
+        assert all(math.dist(a[:2], b[:2]) > a[2] + b[2] for b in domes[:i])
+        assert a[2] / math.sqrt(course.dome_ball(a[2], a[3]) ** 2 - a[2] ** 2) < 0.35    # slope at the foot
+
+
+def test_added_hill_sessions_have_their_own_rotation():
+    plan = _plan()
+    protocol.extend_plan(plan, seed=1, route="long")
+    seen = set()
+    for k in range(4):
+        added = protocol.extend_plan(plan, seed=10 + k, route="hills")
+        assert len(added) == 3 and {f.route for f in added} == {"hills"}
+        assert {f.course for f in added} <= set(course.HILLS) and {f.level for f in added} == set(protocol.LEVELS)
+        seen |= {(f.level, f.course) for f in added}
+    assert len(seen) == 12                              # every level on every hill layout once
+
+
+def test_height_above_the_ground_on_the_hill_route():
+    pytest.importorskip("pymavlink")                    # the flight program's own environment has it
+    from flight import bridge
+    state = bridge.VehicleState()
+    state.position = np.array([106.0, 46.0, 7.0])
+    state.ground = course.ground("i", 106.0, 46.0)
+    assert abs(state.height - 2.5) < 1e-9
+    assert "height" in bridge.TELEMETRY_FIELDS

@@ -9,8 +9,9 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
   level is flown on every variant exactly once;
 - main operator: 4 triplets in 2 sessions; guest pilot: 2 triplets in 1 session; when a plan is
   flown, further sessions can be added to it without training: 2 triplets on the short route
-  (19 Dec 2026) or 1 triplet on the long route of 40 gates (20 Dec 2026; a flight takes about
-  9 minutes, and the level also sets the weather);
+  (19 Dec 2026) or 1 triplet on the long route of 40 gates (20 Dec 2026; a flight took the author 5
+  to 7 minutes, and the level also sets the weather), or 1 triplet on the hill route (the long
+  route on ground with hills, 20 Dec 2026);
 - after each practice and measured flight a stress rating, valence and arousal and the raw
   NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
   after the last flight of a session;
@@ -27,6 +28,8 @@ import random
 LEVELS = ('easy', 'medium', 'hard')
 VARIANTS = ('a', 'b', 'c', 'd')
 LONG_VARIANTS = ('e', 'f', 'g', 'h')       # the long route, the same four layouts (sim/course.py)
+HILL_VARIANTS = ('i', 'j', 'k', 'l')       # the hill route: the long route on ground with hills
+ROUTE_VARIANTS = {'short': VARIANTS, 'long': LONG_VARIANTS, 'hills': HILL_VARIANTS}
 # The session window and the questionnaires are in Ukrainian (decided 13 Dec 2026; the pilots are
 # Ukrainian speakers), the pilot window and the radio stay in English. The scales are the author's
 # own translations of the English originals; no validated Ukrainian versions were at hand.
@@ -56,7 +59,7 @@ class PlannedFlight:
     course: str
     seed: int
     stage: int | None = None    # number of the drill or practice flight, 1 to 4
-    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (courses e to h)
+    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (e to h); 'hills': 40 gates (i to l)
 
     @property
     def rated(self):
@@ -116,7 +119,7 @@ def make_plan(participant, profile, seed=None):
 
 
 EXTRA_TRIPLETS = 2          # an added session: two more triplets, like session 2 of the main operator
-LONG_TRIPLETS = 1           # an added session on the long route: one triplet, three flights of about 9 minutes
+LONG_TRIPLETS = 1           # an added session on the long or the hill route: one triplet, three flights of 5 to 7 minutes
 
 
 def _rotation(plan):
@@ -135,14 +138,16 @@ def extend_plan(plan, triplets=None, seed=None, route='short'):
 
     Short route: the rotation of the plan goes on, so triplet 5 flies the level and course pairs
     of triplet 1, triplet 6 those of triplet 2, in a new random order and with new seeds for wind
-    and events. Long route (20 Dec 2026): the same rotation on its own four layouts, counted over
-    the long triplets only, so four long triplets fly every level on every layout once."""
-    triplets = triplets if triplets is not None else (LONG_TRIPLETS if route == 'long' else EXTRA_TRIPLETS)
+    and events. Long route and hill route (20 Dec 2026): the same rotation on their own four layouts,
+    counted over the triplets of that route only, so four triplets of a route fly every level on
+    every layout once."""
+    if route not in ROUTE_VARIANTS:
+        raise ValueError(f'unknown route {route}')
+    triplets = triplets if triplets is not None else (EXTRA_TRIPLETS if route == 'short' else LONG_TRIPLETS)
     seed = seed if seed is not None else random.SystemRandom().randrange(1_000_000)
     rng = random.Random(seed)
     variants, cycles = _rotation(plan)
-    if route == 'long':
-        variants = [LONG_VARIANTS[VARIANTS.index(v)] for v in variants]
+    variants = [ROUTE_VARIANTS[route][VARIANTS.index(v)] for v in variants]
     number = max(f['flight'] for f in plan['flights'])
     last = max((f['triplet'] or 0) for f in plan['flights'])
     # place in the rotation: the triplets of this route flown so far

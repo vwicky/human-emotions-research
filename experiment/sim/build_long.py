@@ -1,4 +1,5 @@
-"""The worlds of the long route (variants e to h, 3 levels each; decided 20 Dec 2026).
+"""The worlds of the long route (variants e to h, 3 levels each; decided 20 Dec 2026) and of the
+hill route (variants i to l: the same route and countryside on ground with hills, course.HILL_DOMES).
 
 Called by build_worlds.py, whose pieces it uses: materials, buildings, plants, the clearance
 rules and the world header. The countryside is a larger piece of the same kind of land as on the
@@ -10,6 +11,11 @@ On the route: two barns that are flown through (gates 7 and 26), two alleys betw
 14 and 35), a gap between two silos (gate 21), two slaloms of five poles (after gates 10 and 30),
 the delivery farm after gate 40. Door, alley and gap width follow the level, as on the short
 route. The weather of the level sets the light and the sky of the world (build_worlds.WEATHER).
+
+On the hill route everything stands on the ground at its place (build_worlds.ground). The fields are
+cut into small faces where a hill lies; for the physics a hill is tiled with flat slabs.
+Buildings need level ground: those on the route and the farm stop the build on a slope, far barns
+and houses on a slope are left out.
 """
 import math
 
@@ -77,7 +83,8 @@ def route_buildings(variant, lvl):
     for n, b in course.LONG_BARNS.items():
         x, y, h = _gate(n)
         parts.append(bw.model(f'route_barn_{n}', variant, x, y, h - math.pi / 2,
-                              bw.open_barn_links(b['width'], b['depth'], b['wall'], lvl.door_width, b['door_height'])))
+                              bw.open_barn_links(b['width'], b['depth'], b['wall'], lvl.door_width, b['door_height']),
+                              level=19.0))
     for n, a in course.LONG_ALLEYS.items():
         x, y, h = _gate(n)
         yaw = h - math.pi / 2               # the sheds stand along the way through, as on the short route
@@ -85,7 +92,7 @@ def route_buildings(variant, lvl):
         for name, side in (('left', 1), ('right', -1)):
             parts.append(bw.model(f'alley_shed_{n}_{name}', variant, *_beside(n, left=side * offset), yaw,
                                   bw.gable_building(a['shed_width'], a['length'], a['wall'], 'Plaster001',
-                                                    'RoofingTiles012A', 2.0, 1.6)))
+                                                    'RoofingTiles012A', 2.0, 1.6), level=10.0))
         reach = a['canopy'] - a['wall']
         span = lvl.alley_width + 2 * reach + 0.6
         canopy = bw.mesh_file(f'alley_canopy_{span:.1f}',
@@ -97,7 +104,7 @@ def route_buildings(variant, lvl):
     for n, s in course.LONG_SILOS.items():
         for name, side in (('left', 1), ('right', -1)):
             parts.append(bw.model(f'gap_silo_{n}_{name}', variant, *_beside(n, left=side * (lvl.silo_gap / 2 + s['radius'])),
-                                  0.0, bw.silo_links(s['radius'], s['height'])))
+                                  0.0, bw.silo_links(s['radius'], s['height']), level=8.0))
     return ''.join(parts)
 
 
@@ -113,7 +120,7 @@ def farm(variant):
     bale = bw.mesh_file('bale', bw._bale_mesh)
 
     def at(name, x, y, links, yaw=0.0):
-        return bw.model(name, variant, x, y, yaw, links)
+        return bw.model(name, variant, x, y, yaw, links, level=8.0)
 
     parts = [
         at('farm_yard', dx, dy, [bw.mesh_link('ground', (0, 0, 0, 0, 0, 0), yard, bw.acg('Gravel043'))]),
@@ -227,15 +234,34 @@ def ground_parts(variant):
     Built like the ground of the short route (build_worlds.ground_parts)."""
     rng = np.random.default_rng(41)
     patches = {kind: meshes.Mesh() for kind in bw.COVER}
+    mirrored = course.VARIANTS[variant][0]
 
     def put(kind, corners, turn=0.0, z=0.0):
         tile = bw.COVER[kind][1]
         cos, sin = math.cos(turn), math.sin(turn)
-        if kind == 'road':
-            uvs = [((x - ROAD[0]) / tile, y / tile) for x, y in corners]
-        else:
-            uvs = [((x * cos + y * sin) / tile, (y * cos - x * sin) / tile) for x, y in corners]
-        patches[kind].flat([(*course.place(variant, x, y)[:2], z) for x, y in corners], uvs)
+
+        def uv(x, y):
+            if kind == 'road':
+                return (x - ROAD[0]) / tile, y / tile
+            return (x * cos + y * sin) / tile, (y * cos - x * sin) / tile
+
+        if bw.GROUND is None or len(corners) != 4:
+            if bw.GROUND and max(bw.ground(x, y) for x, y in corners) > 0:
+                raise ValueError(f'a {kind} patch at {corners[0]} lies on a hill')
+            patches[kind].flat([(*course.place(variant, x, y)[:2], z) for x, y in corners], [uv(x, y) for x, y in corners])
+            return
+        (xa, ya), (xb, yb) = corners[0], corners[2]         # a field: level faces, and small ones on the hills
+        for x0, y0, x1, y1, hill in _cells(xa, ya, xb, yb):
+            cell = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            if not hill:
+                patches[kind].flat([(*course.place(variant, x, y)[:2], z) for x, y in cell], [uv(x, y) for x, y in cell])
+                continue
+            points = [(*course.place(variant, x, y)[:2], z + bw.ground(x, y)) for x, y in cell]
+            normals = [_placed_normal(variant, x, y) for x, y in cell]
+            uvs = [uv(x, y) for x, y in cell]
+            if mirrored:                    # mirrored layouts turn the order round
+                points, normals, uvs = points[::-1], normals[::-1], uvs[::-1]
+            patches[kind].smooth(points, uvs, normals)
 
     for (xa, xb), cuts, kinds in FIELD_COLUMNS:
         for ya, yb, kind in zip(cuts, cuts[1:], kinds):
@@ -257,6 +283,9 @@ def ground_parts(variant):
         placed = [course.place(variant, x, y)[:2] for x, y in path]
         for side in (0.8, -0.8):
             ruts.strip(placed, 0.9, 3.6, 0.03, across=0.9, shift=side)
+        if any(bw.ground(x, y) for (ax, ay), (bx, by) in zip(path, path[1:])
+               for x, y in zip(np.linspace(ax, bx, 20), np.linspace(ay, by, 20))):
+            raise ValueError('a farm track crosses a hill')
 
     # grass tufts in clusters beside the route, in the grass fields only
     tufts = meshes.Mesh()
@@ -285,7 +314,7 @@ def ground_parts(variant):
         turn = rng.uniform(0, math.pi)
         for k in range(2):
             c, s = math.cos(turn + k * math.pi / 2), math.sin(turn + k * math.pi / 2)
-            tufts.card((px, py, height / 2), (c * width / 2, s * width / 2, 0), (0, 0, height / 2),
+            tufts.card((px, py, height / 2 + bw.ground(x, y)), (c * width / 2, s * width / 2, 0), (0, 0, height / 2),
                        (half + 0.01, 0.0, half + 0.49, 0.98), (0.0, 0.0, 1.0))
         made += 1
 
@@ -307,11 +336,83 @@ def ground_parts(variant):
     return ''.join(visuals)
 
 
+def _cells(xa, ya, xb, yb, step=4.0):
+    """A field as faces (x0, y0, x1, y1, on a hill): whole where the land is level, cut down to
+    `step` metres where a hill lies, so the faces follow its round form."""
+    on_hill = any((min(max(cx, xa), xb) - cx) ** 2 + (min(max(cy, ya), yb) - cy) ** 2 < foot * foot
+                  for cx, cy, foot, _ in course.HILL_DOMES)
+    if not on_hill:
+        yield xa, ya, xb, yb, False
+    elif xb - xa <= step and yb - ya <= step:
+        yield xa, ya, xb, yb, True
+    elif xb - xa >= yb - ya:
+        yield from _cells(xa, ya, (xa + xb) / 2, yb, step)
+        yield from _cells((xa + xb) / 2, ya, xb, yb, step)
+    else:
+        yield from _cells(xa, ya, xb, (ya + yb) / 2, step)
+        yield from _cells(xa, (ya + yb) / 2, xb, yb, step)
+
+
+def _placed_normal(variant, x, y):
+    """The direction square to the ground at a point of the base layout, in the variant."""
+    nx, ny, nz = course.hill_normal(x, y)
+    mirror, turn = course.VARIANTS[variant]
+    if mirror:
+        ny = -ny
+    if turn:
+        nx, ny = -nx, -ny
+    return nx, ny, nz
+
+
+HILL_TILE = 8.0             # m: size of the flat pieces a hill is made of for the physics
+FAR_HILL_TILE = 16.0        # the hills away from the route (the last ones of course.HILL_DOMES) get larger pieces
+ROUTE_HILLS = 9             # so many hills of course.HILL_DOMES lie on the route or inside its loop
+
+
+def hill_collisions(variant):
+    """The hills for the physics: each one tiled with flat slabs that lie on its round form.
+
+    The simulator cannot collide with a free surface, and a ball does not hold a box that meets it
+    with a corner (the drone is made of boxes; tested 20 Dec 2026: such boxes fall through). Boxes on
+    boxes are safe. A slab touches the hill so that it lies as much below the round form in its middle
+    as above it at its corners: 4 cm with 8 m slabs on a ball of 200 m, 16 cm with the 16 m slabs
+    of the far hills."""
+    parts = []
+    mirror, turn = course.VARIANTS[variant]
+    thick = 1.0
+    for k, (cx, cy, foot, height) in enumerate(course.HILL_DOMES):
+        ball = course.dome_ball(foot, height)
+        tile = HILL_TILE if k < ROUTE_HILLS else FAR_HILL_TILE
+        n = math.ceil(foot / tile)
+        for i in range(-n, n):
+            for j in range(-n, n):
+                ox, oy = (i + 0.5) * tile, (j + 0.5) * tile         # the slab's middle, from the hill's middle
+                nearest = math.hypot(max(abs(ox) - tile / 2, 0.0), max(abs(oy) - tile / 2, 0.0))
+                if nearest >= foot:
+                    continue
+                up = math.sqrt(ball * ball - ox * ox - oy * oy)     # the ball goes on below the level land
+                gx, gy = -ox / up, -oy / up                         # rise of the round form along x and y
+                top = up - (ball - height) - tile * tile / (8 * ball)
+                norm = math.sqrt(gx * gx + gy * gy + 1.0)
+                x, y, z = cx + ox + gx / norm * thick / 2, cy + oy + gy / norm * thick / 2, top - thick / (2 * norm)
+                px, py = course.place(variant, x, y)[:2]
+                if mirror:
+                    gy = -gy
+                if turn:
+                    gx, gy = -gx, -gy
+                pitch = math.atan(-gx)
+                roll = math.atan(gy * math.cos(pitch))
+                size = (tile * math.sqrt(1 + gx * gx) + 0.05, tile * math.sqrt(1 + gy * gy) + 0.05, thick)
+                parts.append(f'<collision name="hill_{k}_{len(parts)}"><pose>{px:.3f} {py:.3f} {z:.3f} {roll:.4f} {pitch:.4f} 0</pose>'
+                             f'<geometry>{bw._box(size)}</geometry></collision>')
+    return ''.join(parts)
+
+
 def ground_model(variant):
     return ('<model name="ground_plane"><static>true</static><link name="link">'
             '<collision name="collision"><geometry><plane><normal>0 0 1</normal><size>1 1</size></plane></geometry>'
             '<surface><friction><ode/></friction><bounce/><contact/></surface></collision>'
-            f'{ground_parts(variant)}</link></model>')
+            f'{hill_collisions(variant) if bw.GROUND else ""}{ground_parts(variant)}</link></model>')
 
 
 # ---------------------------------------------------------------- the land around
@@ -341,7 +442,8 @@ def countryside(variant):
     for i, (x, y) in enumerate(houses):
         w, d, h = rng.uniform(7, 10), rng.uniform(9, 14), rng.choice([3.5, 4.0, 6.5])
         yaw = math.pi / 2 + rng.normal(0, 0.06) if x > 0 else rng.uniform(0, math.pi)
-        parts.append(bw.model(f'house_{i}', variant, x, y, yaw, bw.house_links(w, d, h)))
+        if bw.is_level(x, y, 11.0):
+            parts.append(bw.model(f'house_{i}', variant, x, y, yaw, bw.house_links(w, d, h)))
     bales = bw.Group('field_bales', variant)
     bale, straw = bw.mesh_file('bale', bw._bale_mesh), bw.acg('ThatchedRoof001A')
 
@@ -356,10 +458,11 @@ def countryside(variant):
         if not bw.is_clear(x, y, 14.0):
             raise ValueError(f'far barn at ({x}, {y}) is too close to the route')
         yaw = float(rng.uniform(0, math.pi))
-        parts.append(bw.model(f'far_barn_{i}', variant, x, y, yaw, bw.barn_links(9, 16, 4.5)))
         sx, sy = x + 12 * math.cos(yaw), y + 12 * math.sin(yaw)
-        if bw.is_clear(sx, sy, 3.0):
-            parts.append(bw.model(f'far_silo_{i}', variant, sx, sy, 0, bw.silo_links(2.2, 10)))
+        if bw.is_level(x, y, 12.0):
+            parts.append(bw.model(f'far_barn_{i}', variant, x, y, yaw, bw.barn_links(9, 16, 4.5)))
+            if bw.is_clear(sx, sy, 3.0) and bw.is_level(sx, sy, 4.0):
+                parts.append(bw.model(f'far_silo_{i}', variant, sx, sy, 0, bw.silo_links(2.2, 10)))
         for _ in range(5):
             r, a = rng.uniform(16, 30), rng.uniform(0, 6.28)
             put_bale(x + r * math.cos(a), y + r * math.sin(a))
@@ -376,6 +479,9 @@ def countryside(variant):
 def make_world(variant, level, sun_u):
     name = course.world_name(variant, level)
     lvl = course.LONG_LEVELS[level]
+    for x, y in PADS:
+        if not bw.is_level(x, y, 8.0):
+            raise ValueError(f'the pad at ({x}, {y}) does not stand on level ground')
     greenery = plants(variant)
     parts = [bw.world_head(name, lvl.weather), bw.sky_model(sun_u, lvl.weather), ground_model(variant),
              greenery.group.sdf(), power_line(variant), countryside(variant), farm(variant)]
@@ -386,7 +492,7 @@ def make_world(variant, level, sun_u):
     parts.append(bw.pad_cones('land', *course.landing_pad(variant)))
     parts.append(route_buildings(variant, lvl))
     parts += [bw.gate_model(g, lvl.gate_opening) for g in course.gates(variant)]
-    parts += [bw.pole_model(i + 1, x, y) for i, (x, y) in enumerate(course.poles(variant))]
+    parts += [bw.pole_model(i + 1, x, y, course.ground(variant, x, y)) for i, (x, y) in enumerate(course.poles(variant))]
     parts.append('\n  </world>\n</sdf>\n')
     (bw.WORLDS / f'{name}.sdf').write_text(''.join(parts))
     return name, greenery.count
@@ -394,9 +500,9 @@ def make_world(variant, level, sun_u):
 
 def build(sun_u):
     short = (bw.BASE_ROUTE, bw.PADS, bw.KEEP_OUT)
-    bw.use_route(ROUTE, PADS, KEEP_OUT)
     try:
-        for variant in course.LONG:
+        for variant in course.LONG + course.HILLS:
+            bw.use_route(ROUTE, PADS, KEEP_OUT, ground=course.hills_at if variant in course.HILLS else None)
             print(f'variant {variant}: route {course.route_length(variant):.1f} m')
             for level in course.LONG_LEVELS:
                 print('  ', make_world(variant, level, sun_u))

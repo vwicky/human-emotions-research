@@ -20,6 +20,8 @@ from gz.msgs10.pose_pb2 import Pose
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node
 
+from sim import course
+
 AIR_DENSITY = 1.225   # kg/m^3
 DRAG_AREA = 0.15      # drag coefficient x frontal area of the X500 frame, m^2 (assumed)
 UPDATE_HZ = 30
@@ -135,6 +137,8 @@ class DronePose:
 class SimDirector:
     def __init__(self, world, level, seed=None, chase=True):
         self.world, self.level = world, level
+        name = world.split('_')
+        self.variant = name[1] if name[0] == 'course' and len(name) > 1 else None   # gives the ground height
         self.rng = np.random.default_rng(seed)
         self.wind = Wind(level.wind_mean, level.gust_peak, self.rng)
         self.wind_state = WindState(direction=self.wind.direction)
@@ -211,10 +215,13 @@ class SimDirector:
         wind = speed * np.array([math.cos(direction), math.sin(direction)])
         with self._lock:
             relative = wind - self.drone.velocity[:2]
-            airborne = self.drone.position[2] > 0.3
+            airborne = self.drone.position[2] - self._ground(*self.drone.position[:2]) > 0.3
         force = 0.5 * AIR_DENSITY * DRAG_AREA * np.linalg.norm(relative) * relative if airborne else np.zeros(2)
         self._apply_force(force)
         self.wind_state = WindState(speed, direction, gust, (float(force[0]), float(force[1])))
+
+    def _ground(self, x, y):
+        return course.ground(self.variant, float(x), float(y)) if self.variant else 0.0
 
     # -- Gazebo services, through the worker process
     def _spawn(self, sdf):
@@ -237,7 +244,7 @@ class SimDirector:
         self.chase_yaw += error * min(1.0, dt / 0.4)
         back = np.array([math.cos(self.chase_yaw), math.sin(self.chase_yaw), 0.0])
         cam = pos - 4.0 * back + np.array([0, 0, 1.6])
-        cam[2] = max(cam[2], 0.5)
+        cam[2] = max(cam[2], self._ground(cam[0], cam[1]) + 0.5)
         self._set_pose('chase_cam', cam, _quaternion(self.chase_yaw, math.radians(14)))
 
     # -- targets for the spotting task (D6)
@@ -248,6 +255,7 @@ class SimDirector:
         d, s, z = self.rng.uniform(*ahead), self.rng.uniform(-side, side), self.rng.uniform(*height)
         x = pos[0] + d * math.cos(yaw) - s * math.sin(yaw)
         y = pos[1] + d * math.sin(yaw) + s * math.cos(yaw)
+        z += self._ground(x, y)                 # the height drawn is above the ground at the marker
         if self._spawn(TARGET_SDF.format(name=name, x=x, y=y, z=z)):
             self.targets[name] = (x, y, z)
             return x, y, z

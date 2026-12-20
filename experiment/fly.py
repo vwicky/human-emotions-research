@@ -101,7 +101,7 @@ def main():
                   coach=lambda what, d: console.coach(what, d), upset=lambda: flight.in_upset)
     distractions = DistractionManager(args.level, args.phase, args.stage, np.random.default_rng(seed + 1), ctx,
                                       recorder, flight.route_length,
-                                      gates_end=course.gates_end(args.course) if course.route(args.course) == 'long'
+                                      gates_end=course.gates_end(args.course) if course.long_layout(args.course)
                                       else None)
     console = Console(world, director.model, mav, director, flight, radio, link, distractions,
                       title=f'Pilot console - flight {args.flight}' if args.session else

@@ -100,28 +100,38 @@ def box_link(name, pose, size, mat, collide=True):
 
 
 def gate_model(gate, opening):
+    """A gate on its two posts. Heights inside the model count from the ground under the gate centre;
+    on a slope the posts reach 0.6 m into the ground, so neither of them hangs in the air."""
     w, t = opening, FRAME
-    top = gate.z + w / 2 + t / 2
-    bottom = gate.z - w / 2 - t / 2
+    height = gate.z - gate.ground
+    top = height + w / 2 + t / 2
+    bottom = height - w / 2 - t / 2
     side = w / 2 + t / 2
     post_h = top + t / 2
+    sunk = 0.6 if gate.ground else 0.0
     orange = material(texture='gate_frame.png')
     upright = material(texture='gate_post.png')
     links = [
-        box_link('post_left', (0, side, post_h / 2, 0, 0, 0), (t, t, post_h), upright),
-        box_link('post_right', (0, -side, post_h / 2, 0, 0, 0), (t, t, post_h), upright),
+        box_link('post_left', (0, side, (post_h - sunk) / 2, 0, 0, 0), (t, t, post_h + sunk), upright),
+        box_link('post_right', (0, -side, (post_h - sunk) / 2, 0, 0, 0), (t, t, post_h + sunk), upright),
         box_link('bar_top', (0, 0, top, 0, 0, 0), (t, w + 2 * t, t), orange),
         box_link('number', (0, 0, top + 0.55, 0, 0, 0), (0.04, 1.0, 0.7), material(texture=f'gate_{gate.number}.png')),
     ]
     if bottom > 0.3:
         links.append(box_link('bar_bottom', (0, 0, bottom, 0, 0, 0), (t, w + 2 * t, t), orange))
     return (f'<model name="gate_{gate.number}"><static>true</static>'
-            f'<pose>{gate.x:.3f} {gate.y:.3f} 0 0 0 {gate.yaw:.4f}</pose>{"".join(links)}</model>')
+            f'<pose>{gate.x:.3f} {gate.y:.3f} {_z(gate.ground)} 0 0 {gate.yaw:.4f}</pose>{"".join(links)}</model>')
 
 
-def pole_model(i, x, y):
+def _z(height):
+    """A height in a pose; level ground is written as before the hills came (the worlds of the short
+    and the long route must come out of the build unchanged)."""
+    return f'{height:.3f}' if height else '0'
+
+
+def pole_model(i, x, y, ground=0.0):
     geom = '<geometry><cylinder><radius>0.25</radius><length>6</length></cylinder></geometry>'
-    return (f'<model name="pole_{i}"><static>true</static><pose>{x:.3f} {y:.3f} 3 0 0 0</pose>'
+    return (f'<model name="pole_{i}"><static>true</static><pose>{x:.3f} {y:.3f} {f"{3 + ground:.3f}" if ground else "3"} 0 0 0</pose>'
             f'<link name="link"><visual name="v">{geom}{material(texture="pole.png")}</visual>'
             f'<collision name="c">{geom}</collision></link></model>')
 
@@ -314,10 +324,13 @@ def _bale_links(uri):
                       [((0, 0, 0, math.pi / 2, 0, 0), _cyl(0.75, 1.2))])]
 
 
-def model(name, variant, x, y, yaw, links):
-    """A static model of the base layout, placed in a variant."""
+def model(name, variant, x, y, yaw, links, level=0.0):
+    """A static model of the base layout, placed in a variant, on the ground at its place. `level`
+    is the radius within which the ground must be level (buildings); on a slope the build fails."""
     px, py, pyaw = course.place(variant, x, y, yaw)
-    return (f'<model name="{name}"><static>true</static><pose>{px:.3f} {py:.3f} 0 0 0 {pyaw:.4f}</pose>'
+    if level and not is_level(x, y, level):
+        raise ValueError(f'{name} at ({x:.1f}, {y:.1f}) does not stand on level ground')
+    return (f'<model name="{name}"><static>true</static><pose>{px:.3f} {py:.3f} {_z(ground(x, y))} 0 0 {pyaw:.4f}</pose>'
             f'{"".join(links)}</model>')
 
 
@@ -405,13 +418,28 @@ CLEAR_ROUTE, CLEAR_PAD = 8.0, 6.0           # m: nothing solid or tall closer to
 BASE_ROUTE = [(0.0, 0.0)] + [(x, y) for x, y, _ in course.BASE_GATES] + [course.DELIVERY, course.LANDING_PAD]
 PADS = [(0.0, 0.0), course.LANDING_PAD, course.DELIVERY]
 KEEP_OUT = []                               # (x, y, radius): buildings on the route that scenery keeps away from
+GROUND = None                               # height of the ground at a point of the base layout (None: level)
 
 
-def use_route(points, pads, keep_out=()):
+def use_route(points, pads, keep_out=(), ground=None):
     """The route that the clearance rules below refer to (base layout): the short one by default,
-    the long one while build_long.py builds its worlds."""
-    global BASE_ROUTE, PADS, KEEP_OUT
-    BASE_ROUTE, PADS, KEEP_OUT = list(points), list(pads), list(keep_out)
+    the long one while build_long.py builds its worlds; and the ground of the hill route."""
+    global BASE_ROUTE, PADS, KEEP_OUT, GROUND
+    BASE_ROUTE, PADS, KEEP_OUT, GROUND = list(points), list(pads), list(keep_out), ground
+
+
+def ground(x, y):
+    """Height of the ground at a point of the base layout."""
+    return GROUND(x, y) if GROUND else 0.0
+
+
+def is_level(x, y, radius):
+    """True when the ground is level within this radius of a point of the base layout."""
+    if GROUND is None:
+        return True
+    here = GROUND(x, y)
+    return all(abs(GROUND(x + r * math.cos(a), y + r * math.sin(a)) - here) < 0.01
+               for r in (radius / 2, radius) for a in np.arange(16) * math.pi / 8)
 
 # ground cover: material, metres per texture repeat, tint
 COVER = {'meadow': ('Grass004', 4.0, (1, 1, 1)), 'mown': ('Grass004', 4.0, (0.88, 0.93, 0.80)),
@@ -629,18 +657,23 @@ class Group:
     def __init__(self, name, variant):
         self.name, self.variant, self.parts = name, variant, []
 
-    def visual(self, uri, mat, x, y, yaw=0.0, scale=1.0, shadows=True, z=0.0):
+    def _pose(self, x, y, z, yaw, slope):
+        """Pose of a part in the variant, on the ground at its place. `slope` is the rise of the
+        ground along the part's own x axis (hedges on a hillside lie along the slope)."""
         px, py, pyaw = course.place(self.variant, x, y, yaw)
+        pitch = f'{-math.atan(slope):.4f}' if slope else '0'
+        return f'<pose>{px:.3f} {py:.3f} {z + ground(x, y):.3f} 0 {pitch} {pyaw:.4f}</pose>'
+
+    def visual(self, uri, mat, x, y, yaw=0.0, scale=1.0, shadows=True, z=0.0, slope=0.0):
         size = '' if scale == 1.0 else f'<scale>{scale:.3f} {scale:.3f} {scale:.3f}</scale>'
         shadow = '' if shadows else '<cast_shadows>false</cast_shadows>'
-        self.parts.append(f'<visual name="v{len(self.parts)}"><pose>{px:.3f} {py:.3f} {z:.3f} 0 0 {pyaw:.4f}</pose>'
+        self.parts.append(f'<visual name="v{len(self.parts)}">{self._pose(x, y, z, yaw, slope)}'
                           f'{shadow}<geometry><mesh><uri>{uri}</uri>{size}</mesh></geometry>{mat}</visual>')
 
-    def solid(self, what, x, y, radius, geometry, z, yaw=0.0):
+    def solid(self, what, x, y, radius, geometry, z, yaw=0.0, slope=0.0):
         if not is_clear(x, y, radius):
             raise ValueError(f'{what} at ({x:.1f}, {y:.1f}) is too close to the route: {clearance(x, y)}')
-        px, py, pyaw = course.place(self.variant, x, y, yaw)
-        self.parts.append(f'<collision name="c{len(self.parts)}"><pose>{px:.3f} {py:.3f} {z:.3f} 0 0 {pyaw:.4f}</pose>'
+        self.parts.append(f'<collision name="c{len(self.parts)}">{self._pose(x, y, z, yaw, slope)}'
                           f'<geometry>{geometry}</geometry></collision>')
 
     def sdf(self):
@@ -824,8 +857,11 @@ class Plants:
                 uri = mesh_file(f'hedge_{kind}', lambda: _hedge_mesh(20 + kind))
                 # stretches overlap a little and differ in height, so the hedge has no joints
                 scale = float(self.rng.uniform(0.9, 1.15)) * step / 7.6
-                self.group.visual(uri, self.leaf_tints[kind], x, y, yaw + math.pi * int(self.rng.integers(2)), scale)
-                self.group.solid('hedge', x, y, 0.0, _box((step, 1.3, 1.9)), 0.95, yaw)
+                rise = (ground(x + ux * step / 2, y + uy * step / 2) - ground(x - ux * step / 2, y - uy * step / 2)) / step
+                turned = int(self.rng.integers(2))      # a stretch may stand either way round
+                self.group.visual(uri, self.leaf_tints[kind], x, y, yaw + math.pi * turned, scale,
+                                  slope=-rise if turned else rise)
+                self.group.solid('hedge', x, y, 0.0, _box((step, 1.3, 1.9)), 0.95, yaw, slope=rise)
                 for q in np.linspace(-step / 2, step / 2, 5):   # every part of the stretch keeps clear
                     if not is_clear(x + ux * q, y + uy * q, 1.0):
                         raise ValueError(f'hedge at ({x:.1f}, {y:.1f}) is too close to the route')

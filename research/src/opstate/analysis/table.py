@@ -124,7 +124,9 @@ def attempt_seconds(folder: Path, face: pd.DataFrame) -> pd.DataFrame | None:
     tel["stick_deflection"] = np.abs(sticks).sum(axis=1)
     tel["speed"] = np.hypot(tel.vx, tel.vy)
     tel["wobble"] = np.degrees(np.hypot(tel.roll_rate, tel.pitch_rate))
-    tel["height"] = tel.z
+    # above the ground under the drone; flights before the hill route have no such column, and there
+    # the ground is level, so the height is the z of the position
+    tel["height"] = tel["height"].fillna(tel.z) if "height" in tel else tel.z
     rows = tel.groupby("sec")[["stick_rate", "stick_deflection", "speed", "wobble", "height", "route_dev",
                                "wind_speed"]].mean().reindex(range(n))
     turns = [t for k in range(4) for t in _reversals(sticks[:, k], tel.host_time.to_numpy())]
@@ -185,7 +187,7 @@ def attempt_seconds(folder: Path, face: pd.DataFrame) -> pd.DataFrame | None:
     rows["level"] = meta.get("level") or (name.group(4) if name else None)
     rows["course"] = meta.get("course")
     # the short route (12 gates, courses a to d) or the long one (40 gates, e to h, with weather)
-    rows["route"] = meta.get("route") or ("long" if str(meta.get("course")) in "efgh" and meta.get("course") else "short")
+    rows["route"] = meta.get("route") or ("long" if str(meta.get("course")) in "efgh" and meta.get("course") else "short")     # or "hills"
     rows["counted"] = not folder.name.endswith(("_restarted", "_void", "_repeated"))
     rows["device"] = device
     return rows.reset_index(drop=True)

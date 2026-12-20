@@ -37,6 +37,7 @@ from sklearn.neighbors import NearestNeighbors  # noqa: E402
 from sklearn.preprocessing import StandardScaler  # noqa: E402
 
 from opstate.analysis import stats  # noqa: E402
+from opstate.analysis.figures import CM, STYLE, WIDTH  # noqa: E402
 from opstate.analysis.table import CONTROLS, DRONE, user_seconds  # noqa: E402
 from opstate.paths import RESULTS  # noqa: E402
 
@@ -85,11 +86,12 @@ def embed(x: np.ndarray, seed: int = 0) -> np.ndarray:
 
 
 def draw(points: pd.DataFrame, signals: int, path: Path, lang: str) -> None:
-    """Monochrome: open grey circles for the moments without a hit, black crosses for those before one."""
+    """Monochrome: open grey circles for the moments without a hit, black crosses for those before one.
+    The style of the other figures (opstate.analysis.figures); the title ('title' in WORDS) goes into the
+    caption of the report, not into the image."""
     w = WORDS[lang]
-    plt.rcParams.update({"font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"],
-                         "font.size": 10, "axes.linewidth": 0.8, "savefig.dpi": 300})
-    fig, ax = plt.subplots(figsize=(6.4, 5.6))
+    plt.rcParams.update(STYLE)
+    fig, ax = plt.subplots(figsize=(WIDTH, 14 * CM), layout="constrained")
     rest, hit = points[~points.hit], points[points.hit]
     ax.scatter(rest.x, rest.y, s=7, marker="o", facecolors="none", edgecolors="0.62", linewidths=0.35,
                label=w["rest"].format(n=len(rest)), rasterized=True)
@@ -97,15 +99,10 @@ def draw(points: pd.DataFrame, signals: int, path: Path, lang: str) -> None:
                label=w["hit"].format(a=stats.LOOK_AHEAD, n=len(hit)))
     ax.set_xlabel(w["x"])
     ax.set_ylabel(w["y"])
-    ax.set_title(w["title"].format(b=stats.LOOK_BACK, s=signals, m=len(points)), fontsize=10)
-    ax.minorticks_on()
-    ax.tick_params(which="both", direction="in", top=True, right=True)
-    for spine in ax.spines.values():
-        spine.set_color("black")
     ax.set_aspect("equal", adjustable="datalim")
-    ax.legend(loc="best", frameon=True, edgecolor="black", fancybox=False, framealpha=1.0, markerscale=1.4)
+    fig.legend(loc="outside upper center", ncol=2, markerscale=1.4)
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path, bbox_inches="tight", pad_inches=0.1)
+    fig.savefig(path)
     plt.close(fig)
 
 

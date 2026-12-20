@@ -34,7 +34,7 @@ Questions that the supervisor is known to ask at the defence: the topic, the con
 | 2. Data store | the files of a participant (protocol README, "Files"): plan, session logs, video with its frame table, one folder per flight (telemetry, events, summary, ratings), the extracted signals, the flights table | a scheme of it; the SQLite scheme of note 04 was never built and must not be used |
 | 3. Software | modules: experiment (session window, pilot window, flight program, simulator worlds), research/src/opstate (extraction, comparison, analysis, report page); libraries: the two pyproject files; interface: session window, pilot window, report page of a session | a component diagram; screenshots of the three interfaces (none are in the repository) |
 | 3. Alternatives and problems | alternatives: notes 01 to 04 (the first plan: browser application, own network, merged indicators), 08 (simulators; ground of the hill route: mesh, heightmap, ball, slabs). Problems: 08 (pulse not measurable, a 75 GB video of a waiting window, the gamepad link, the frozen start of the autopilot, OpenCV 5.1) | nothing |
-| 4. Instructions and hardware | set-up steps in experiment/README.md and research/README.md; the machine in note 01 (MacBook Pro, Apple M5 Max, 48 GB, macOS 27.2, built-in camera; an Xbox gamepad) | the three instructions as such; the requirements as a list (the lossless video takes 8 to 10 GB per session of about 20 minutes; the eight sessions take 68 GB) |
+| 4. Instructions and hardware | set-up steps in experiment/README.md and research/README.md; the machine in note 01 (MacBook Pro, Apple M5 Max, 48 GB, macOS 27.2, built-in camera; an Xbox gamepad) | the three instructions as such; the requirements as a list (the lossless video takes 5 to 24 GB per session, 0.3 to 0.5 GB per minute; the videos of the eight sessions take 70.8 GB; corrected on 20 Dec, the earlier «8 to 10 GB» and «68 GB» did not match the files) |
 | 4. Testing | 26 automatic tests (research/tests); test flights of an automatic pilot on every new route and the checks in the simulator (08) | nothing |
 | 4. Experiments and results | the protocol; 8 sessions (section 3 below); the final analysis and its figures (`research/results/operator/viktor`, kept copy `viktor_sessions12345678`) | the figures are not validated by the author yet and are not committed |
 | Appendices | the code; `recordings/viktor/flights.csv` (one row per rated flight), the tables of the analysis (`signals.csv`, `models.csv`, `tables.md`) | the choice of what to print |
@@ -90,3 +90,14 @@ All signals by number of sessions, one to eight: 0.73, 0.73, 0.74, 0.74, 0.72, 0
 4. The score fell from 0.74 to 0.70 as the new routes were added, most of it in the face signals (0.70 to 0.65). A fit and test per route would show whether the signals weakened or the mix got harder; not done.
 5. The test across days, the pulse test with a lamp and the signs in the analysis of errors were planned and not done (08, check entry, item 12); the report either reports them as not done or they are done first.
 6. What the system is called in the report and in the diagrams. Note 04 proposed «Монітор стану оператора»; what was built records and analyses after the session and does not monitor live.
+
+## 6. Corrections after the check of the report (20 Dec 2026)
+
+A check of the finished report against the files found these slips in the notes and in the first text; the report now carries the corrected values.
+
+1. The model sample is 48 attempts with video, not the 36 measured flights: 36 measured flights, 3 restarted attempts of flights 13 and 14 (session 1, old rule), 4 practice flights and 5 drill attempts; 6 382 clean moments, 302 before a hit. The analysis does not filter by phase.
+2. The eight sessions gave 50 attempts and 148.5 min. The folder holds 54 attempts and 167.3 min because of four free flights (18.8 min), two of them without video.
+3. The level alone gives AUC 0.50 on unseen attempts, although the share of moments before a hit grows with the level (3.5 %, 4.4 %, 5.9 %; in-sample AUC 0.56): the difference between levels is small against the difference between attempts.
+4. The PX4 folder takes about 17 GB after the build (5.4 GB was the clone and the Gazebo environment).
+5. `opstate.analysis.ratings` (exploratory): of 68 pairs of a face signal and a rating over 40 flights, three pass the Bonferroni correction (blink rate with NASA-TLX, rho -0.63, and with arousal, -0.52; the sadness probability of mini-Xception with arousal, 0.61).
+6. The launch script of the simulator is in the repository (`experiment/sim/px4-sim.sh`).

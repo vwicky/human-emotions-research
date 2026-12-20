@@ -1,0 +1,186 @@
+{
+  "users": [
+    "viktor"
+  ],
+  "attempts": 42,
+  "minutes": 116.8,
+  "attempts_with_face": 40,
+  "attempts_errors_known": 41,
+  "errors": {
+    "hit": 122,
+    "gate_miss": 33,
+    "upset": 28,
+    "bad_answer": 30
+  },
+  "look_back_s": 5,
+  "look_ahead_s": 3,
+  "guard_s": 4,
+  "clean_moments": 4891,
+  "clean_moments_with_face": 4280,
+  "clean_moments_before_a_hit": 244,
+  "ranking_top": [
+    {
+      "signal": "stick_deflection",
+      "channel": "controls",
+      "r": 0.4,
+      "low": 0.321,
+      "high": 0.484
+    },
+    {
+      "signal": "wobble",
+      "channel": "drone",
+      "r": 0.353,
+      "low": 0.209,
+      "high": 0.462
+    },
+    {
+      "signal": "stick_rate",
+      "channel": "controls",
+      "r": 0.352,
+      "low": 0.236,
+      "high": 0.445
+    },
+    {
+      "signal": "stick_reversals",
+      "channel": "controls",
+      "r": 0.313,
+      "low": 0.17,
+      "high": 0.431
+    },
+    {
+      "signal": "speed",
+      "channel": "drone",
+      "r": 0.295,
+      "low": 0.062,
+      "high": 0.473
+    },
+    {
+      "signal": "gaze_v",
+      "channel": "eyes",
+      "r": 0.28,
+      "low": 0.112,
+      "high": 0.414
+    },
+    {
+      "signal": "gaze_dispersion",
+      "channel": "eyes",
+      "r": -0.264,
+      "low": -0.369,
+      "high": -0.121
+    },
+    {
+      "signal": "head_distance",
+      "channel": "head",
+      "r": -0.228,
+      "low": -0.394,
+      "high": -0.064
+    }
+  ],
+  "isolated_hits": 84,
+  "models": [
+    {
+      "model": "level",
+      "predictors": 1,
+      "auc": 0.499,
+      "low": 0.427,
+      "high": 0.57,
+      "samples": 4280,
+      "positive": 207
+    },
+    {
+      "model": "face",
+      "predictors": 22,
+      "auc": 0.688,
+      "low": 0.631,
+      "high": 0.739,
+      "samples": 4280,
+      "positive": 207
+    },
+    {
+      "model": "controls",
+      "predictors": 4,
+      "auc": 0.675,
+      "low": 0.626,
+      "high": 0.721,
+      "samples": 4280,
+      "positive": 207
+    },
+    {
+      "model": "face + controls",
+      "predictors": 26,
+      "auc": 0.706,
+      "low": 0.658,
+      "high": 0.751,
+      "samples": 4280,
+      "positive": 207
+    },
+    {
+      "model": "drone",
+      "predictors": 4,
+      "auc": 0.678,
+      "low": 0.624,
+      "high": 0.734,
+      "samples": 4280,
+      "positive": 207
+    },
+    {
+      "model": "all",
+      "predictors": 31,
+      "auc": 0.718,
+      "low": 0.67,
+      "high": 0.765,
+      "samples": 4280,
+      "positive": 207
+    }
+  ],
+  "calibration": {
+    "model": "face + controls",
+    "predicted_percent": [
+      0.36,
+      1.47,
+      2.96,
+      4.64,
+      7.0,
+      13.85
+    ],
+    "observed_percent": [
+      0.28,
+      1.82,
+      4.63,
+      5.61,
+      6.03,
+      10.64
+    ]
+  },
+  "weights": {
+    "gaze_v": 0.646,
+    "stick_deflection": 0.552,
+    "vit_anger": -0.406,
+    "mini_xception_happiness": -0.305,
+    "mini_xception_anger": 0.28,
+    "head_yaw": -0.242,
+    "mini_xception_sadness": 0.24,
+    "head_speed": 0.24,
+    "head_distance": -0.238,
+    "vit_fear": -0.189
+  },
+  "flights": {
+    "n": 31,
+    "stress": {
+      "rho": 0.587,
+      "low": 0.241,
+      "high": 0.814,
+      "slope": 12.87,
+      "intercept": 23.2,
+      "residual_sd": 25.1
+    },
+    "tlx_raw": {
+      "rho": 0.657,
+      "low": 0.327,
+      "high": 0.861,
+      "slope": 6.2,
+      "intercept": 28.3,
+      "residual_sd": 9.8
+    }
+  }
+}

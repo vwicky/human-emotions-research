@@ -371,6 +371,7 @@ class SessionWindow(QMainWindow):
         self.fly_log = None
         self.sim = Simulator(RECORDINGS / 'sim.log')
         self.sim_flight = None           # flight number the running simulator was started for
+        self.sim_stalls = 0              # frozen starts of this simulator already written to the session log
         self.rest_end = None
         self.rating_shown = None
         self.free = False                # a free flight is running (outside the plan)
@@ -886,6 +887,7 @@ class SessionWindow(QMainWindow):
         self.sim.log_path = self.participant.dir / 'logs' / f'sim_f{f.flight:02d}.log'
         self.sim.start(course.world_name(f.course, f.level))
         self.sim_flight = f.flight
+        self.sim_stalls = 0
 
     def _update_flight_status(self):
         if self.fly is not None:
@@ -895,10 +897,16 @@ class SessionWindow(QMainWindow):
             self.repeat_btn.setEnabled(False)
             return
         status = self.sim.status()
+        while self.sim_stalls < len(self.sim.stalls):       # a frozen start was made again
+            self.participant.log(self.session, 'sim_restart', flight=self.sim_flight,
+                                 attempt=self.sim_stalls + 2, **self.sim.stalls[self.sim_stalls])
+            self.sim_stalls += 1
+        again = f', спроба {self.sim.restarts + 1}' if self.sim.restarts else ''
         text = {
             'off': 'Симулятор вимкнено.',
-            'starting': f'Запуск симулятора ({time.time() - (self.sim.started or time.time()):.0f} с, '
+            'starting': f'Запуск симулятора ({time.time() - (self.sim.started or time.time()):.0f} с{again}, '
                         'зазвичай близько 25 с; після зміни траси до 50 с) ...',
+            'stuck': 'Симулятор тричі не запустився. Натисніть «Перезапустити симулятор».',
             'no_gcs': 'PX4 чекає на QGroundControl. Він відкриється сам.',
             'ready': 'Готово.' + (f'   Камера готова ({self.cam.rate:.0f} кадрів/с), запис іде лише під час польоту.'
                                   if self.cam is not None else ''),

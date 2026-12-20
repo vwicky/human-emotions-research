@@ -10,6 +10,11 @@ drawn again, and neither is the plan of a restarted PX4 (both tested). PX4 keeps
 restart. So the plan of the next world is stored in the simulator that is about to be stopped
 (when there is none, the new simulator gets the plan and is started once more), and
 QGroundControl is started anew together with a simulator whose course differs from the one it shows.
+
+A start can freeze: PX4 runs its start-up script command by command through its own command server,
+and once in a while a command is accepted and never answered (seen on 20 Dec 2026 before flight 34:
+the script stopped at a "param set-default", Gazebo was never started, the log stood still for nine
+minutes). So a start whose log has been silent for STALL_S seconds is stopped and made again.
 """
 import os
 from pathlib import Path
@@ -22,6 +27,8 @@ QGC_APP = Path.home() / 'tools' / 'qgc' / 'QGroundControl.app'
 PLAN_MARK = Path.home() / 'tools' / 'PX4-Autopilot' / 'build' / 'px4_sitl_default' / 'rootfs' / 'course_plan.txt'
 READY = 'Ready for takeoff'
 NO_GCS = 'No connection to the GCS'
+STALL_S = 75        # a world loads in 18 to 30 s and the log is silent meanwhile
+RESTARTS = 2        # automatic new starts of one flight's simulator, then the pilot decides
 
 
 class Simulator:
@@ -33,6 +40,8 @@ class Simulator:
         self._log = None
         self._plan_due = None           # variant whose plan PX4 still needs (then one more start)
         self._qgc_shows = None          # variant QGroundControl has read (unknown at first)
+        self.restarts = 0               # automatic new starts after a frozen one (this flight)
+        self.stalls = []                # what the log ended with at each frozen start
 
     # -- the course as a plan in PX4 (drawn by QGroundControl)
     @staticmethod
@@ -60,6 +69,7 @@ class Simulator:
         if self._stored_plan() != variant and self.status() == 'ready':
             self._store_plan(variant)               # into the simulator that is stopped now
         self._plan_due = variant if self._stored_plan() != variant else None
+        self.restarts, self.stalls = 0, []
         self._launch(world)
 
     def _launch(self, world):
@@ -80,7 +90,8 @@ class Simulator:
         open_qgc()
 
     def status(self):
-        """'off', 'starting', 'no_gcs' (PX4 waits for QGroundControl), 'ready' or 'failed'."""
+        """'off', 'starting', 'no_gcs' (PX4 waits for QGroundControl), 'ready', 'failed' (the
+        simulator has ended) or 'stuck' (frozen again after the automatic new starts)."""
         if self.proc is None:
             return 'off'
         if self.proc.poll() is not None:
@@ -95,7 +106,22 @@ class Simulator:
             return 'ready'
         if NO_GCS in text and time.time() - self.started > 25:
             return 'no_gcs'
+        if self.silent_s() > STALL_S:
+            if self.restarts >= RESTARTS:
+                return 'stuck'
+            lines = text.strip().splitlines()
+            self.stalls.append({'after_s': round(time.time() - self.started),
+                                'last_line': lines[-1][:200] if lines else ''})
+            self.restarts += 1
+            self._launch(self.world)
         return 'starting'
+
+    def silent_s(self):
+        """Seconds since the simulator last wrote to its log (or since it was started)."""
+        last = self.started or time.time()
+        if self.log_path.exists():
+            last = max(last, self.log_path.stat().st_mtime)
+        return time.time() - last
 
     def stop(self):
         if self.proc is not None:

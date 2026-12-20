@@ -93,10 +93,14 @@ def draw(points: pd.DataFrame, signals: int, path: Path, lang: str) -> None:
     plt.rcParams.update(STYLE)
     fig, ax = plt.subplots(figsize=(WIDTH, 14 * CM), layout="constrained")
     rest, hit = points[~points.hit], points[points.hit]
+
+    def count(n: int) -> str:               # thousands apart: a space in Ukrainian, a comma in English
+        return f"{n:,}".replace(",", " " if lang == "uk" else ",")
+
     ax.scatter(rest.x, rest.y, s=7, marker="o", facecolors="none", edgecolors="0.62", linewidths=0.35,
-               label=w["rest"].format(n=len(rest)), rasterized=True)
+               label=w["rest"].format(n=count(len(rest))), rasterized=True)
     ax.scatter(hit.x, hit.y, s=26, marker="x", color="black", linewidths=0.9,
-               label=w["hit"].format(a=stats.LOOK_AHEAD, n=len(hit)))
+               label=w["hit"].format(a=stats.LOOK_AHEAD, n=count(len(hit))))
     ax.set_xlabel(w["x"])
     ax.set_ylabel(w["y"])
     ax.set_aspect("equal", adjustable="datalim")

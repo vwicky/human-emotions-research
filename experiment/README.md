@@ -27,7 +27,7 @@
 
 ## Setup
 
-1. PX4-Autopilot with the macOS simulation tools (see notes/08-uav-case.md, "PX4 setup log").
+1. PX4-Autopilot with the macOS simulation tools (see notes/08-uav-case.md, "PX4 setup log"). The session window starts the simulator with `~/tools/px4-sim.sh`: copy [sim/px4-sim.sh](sim/px4-sim.sh) there (`cp experiment/sim/px4-sim.sh ~/tools/`). The paths to PX4, QGroundControl and this script are at the top of [session/simulator.py](session/simulator.py).
 2. `uv run experiment/sim/fetch_textures.py` (CC0 photo materials and a sky panorama from ambientCG; 72 MB kept, about 190 MB downloaded on a first run, not in git; it must run first, because the build composes the leaf, grass, rut and sky pictures from the downloads), then `uv run experiment/sim/build_worlds.py` and `experiment/sim/install.sh`.
 3. Environment with the Gazebo Python bindings of the PX4 setup:
    `uv venv --python <PX4>/Tools/setup/macos/.pixi/envs/default/bin/python3.13 --system-site-packages experiment/.venv`

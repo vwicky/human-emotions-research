@@ -11,7 +11,8 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
   flown, further sessions can be added to it without training: 2 triplets on the short route
   (19 Dec 2026) or 1 triplet on the long route of 40 gates (20 Dec 2026; a flight took the author 5
   to 7 minutes, and the level also sets the weather), or 1 triplet on the hill route (the long
-  route on ground with hills, 20 Dec 2026);
+  route on ground with hills, 20 Dec 2026) or on the tunnel route (the hill route with a tunnel
+  around gate 37, 20 Dec 2026);
 - after each practice and measured flight a stress rating, valence and arousal and the raw
   NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
   after the last flight of a session;
@@ -29,7 +30,8 @@ LEVELS = ('easy', 'medium', 'hard')
 VARIANTS = ('a', 'b', 'c', 'd')
 LONG_VARIANTS = ('e', 'f', 'g', 'h')       # the long route, the same four layouts (sim/course.py)
 HILL_VARIANTS = ('i', 'j', 'k', 'l')       # the hill route: the long route on ground with hills
-ROUTE_VARIANTS = {'short': VARIANTS, 'long': LONG_VARIANTS, 'hills': HILL_VARIANTS}
+TUNNEL_VARIANTS = ('m', 'n', 'o', 'p')     # the tunnel route: the hill route with a tunnel around gate 37
+ROUTE_VARIANTS = {'short': VARIANTS, 'long': LONG_VARIANTS, 'hills': HILL_VARIANTS, 'tunnel': TUNNEL_VARIANTS}
 # The session window and the questionnaires are in Ukrainian (decided 13 Dec 2026; the pilots are
 # Ukrainian speakers), the pilot window and the radio stay in English. The scales are the author's
 # own translations of the English originals; no validated Ukrainian versions were at hand.
@@ -59,7 +61,7 @@ class PlannedFlight:
     course: str
     seed: int
     stage: int | None = None    # number of the drill or practice flight, 1 to 4
-    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (e to h); 'hills': 40 gates (i to l)
+    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (e to h); 'hills' (i to l) and 'tunnel' (m to p): 40 gates
 
     @property
     def rated(self):

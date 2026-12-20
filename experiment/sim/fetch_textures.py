@@ -39,6 +39,7 @@ MATERIALS = {
     'Ground072': 'stubble fields',
     'Road007': 'country road',
     'Bark014': 'tree trunks',
+    'Concrete034': 'tunnel on the route',
 }
 # cut-out atlases (single leaves and grass blades); build_worlds.py composes foliage textures of them
 ATLASES = {

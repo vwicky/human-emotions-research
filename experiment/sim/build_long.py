@@ -1,5 +1,6 @@
 """The worlds of the long route (variants e to h, 3 levels each; decided 20 Dec 2026) and of the
-hill route (variants i to l: the same route and countryside on ground with hills, course.HILL_DOMES).
+hill route (variants i to l: the same route and countryside on ground with hills, course.HILL_DOMES)
+and of the tunnel route (variants m to p: the hill route with a tunnel around gate 37).
 
 Called by build_worlds.py, whose pieces it uses: materials, buildings, plants, the clearance
 rules and the world header. The countryside is a larger piece of the same kind of land as on the
@@ -67,6 +68,11 @@ KEEP_OUT = ([(*_gate(n)[:2], 15.0) for n in course.LONG_BARNS] + [(*_gate(n)[:2]
             + [(*_gate(n)[:2], 13.0) for n in course.LONG_SILOS] + [(*FARM_BARN, 20.0)])
 
 
+def keep_out(variant):
+    """The places scenery keeps away from in a variant: the tunnel route adds its tunnel."""
+    return KEEP_OUT + [(*course.LONG_GATES[n - 1][:2], 17.0) for n in course.tunnels(variant)]
+
+
 def cover_at(x, y):
     for (xa, xb), cuts, kinds in FIELD_COLUMNS:
         if xa <= x < xb:
@@ -105,7 +111,99 @@ def route_buildings(variant, lvl):
         for name, side in (('left', 1), ('right', -1)):
             parts.append(bw.model(f'gap_silo_{n}_{name}', variant, *_beside(n, left=side * (lvl.silo_gap / 2 + s['radius'])),
                                   0.0, bw.silo_links(s['radius'], s['height']), level=8.0))
+    for n in course.tunnels(variant):
+        side = -1 if course.VARIANTS[variant][0] else 1         # a mirrored layout has the mirrored tunnel
+        outline = sum(course.tunnel_outline(n, lvl.tunnel_width + 6.0), [])
+        if any(bw.ground(x, y) for x, y in course.tunnel_in_base(n, outline)):
+            raise ValueError(f'the tunnel at gate {n} does not stand on level ground')
+        x, y, _ = course.LONG_GATES[n - 1]
+        parts.append(bw.model(f'route_tunnel_{n}', variant, x, y, course.TUNNEL_FIXED_YAW[n],
+                              tunnel_links(n, lvl.tunnel_width, side)))
     return ''.join(parts)
+
+
+def tunnel_links(number, width, side):
+    """The tunnel on the route in its own frame (the gate at the origin, x along the middle part):
+    concrete walls and a flat roof along the bent centre line, dark inside, with a floor and an
+    orange frame round each mouth. Collisions: one box per wall and per roof part."""
+    t = course.LONG_TUNNELS[number]
+    wall, high = t['wall'], t['height']
+    line = course.tunnel_line(number, side)
+    inner = course.tunnel_outline(number, width, side)
+    outer = course.tunnel_outline(number, width + 2 * wall, side)
+    middle = course.tunnel_outline(number, width + wall, side)
+    key = f'tunnel_{number}_w{width:.1f}_{"mirrored" if side < 0 else "base"}'
+
+    def inside():
+        m = meshes.Mesh()
+        for k in range(len(line) - 1):
+            for points, sign in zip(inner, (1, -1)):        # the walls, seen from inside
+                (ax, ay), (bx, by) = points[k], points[k + 1]
+                length = math.hypot(bx - ax, by - ay)
+                normal = (-sign * -(by - ay) / length, -sign * (bx - ax) / length, 0)
+                m.polygon([(ax, ay, 0), (bx, by, 0), (bx, by, high), (ax, ay, high)], 3.0, normal)
+            quad = [inner[0][k], inner[0][k + 1], inner[1][k + 1], inner[1][k]]
+            m.polygon([(x, y, high) for x, y in quad], 3.0, (0, 0, -1), origin=(0, 0, high), u_axis=(1, 0, 0))
+        return m
+
+    def floor():
+        m = meshes.Mesh()
+        for k in range(len(line) - 1):
+            quad = [inner[0][k], inner[0][k + 1], inner[1][k + 1], inner[1][k]]
+            m.polygon([(x, y, 0.02) for x, y in quad], 3.0, (0, 0, 1), origin=(0, 0, 0.02), u_axis=(1, 0, 0))
+        return m
+
+    def outside():
+        m = meshes.Mesh()
+        for k in range(len(line) - 1):
+            for points, sign in zip(outer, (1, -1)):        # the walls, seen from outside
+                (ax, ay), (bx, by) = points[k], points[k + 1]
+                length = math.hypot(bx - ax, by - ay)
+                normal = (sign * -(by - ay) / length, sign * (bx - ax) / length, 0)
+                m.polygon([(ax, ay, 0), (bx, by, 0), (bx, by, high + wall), (ax, ay, high + wall)], 3.0, normal)
+            quad = [outer[0][k], outer[0][k + 1], outer[1][k + 1], outer[1][k]]
+            m.polygon([(x, y, high + wall) for x, y in quad], 3.0, (0, 0, 1), origin=(0, 0, high + wall), u_axis=(1, 0, 0))
+        for k, away in ((0, -1), (len(line) - 1, 1)):       # the wall ends and the lintel at the two mouths
+            a, b = line[k - 1 if k else 0], line[k if k else 1]
+            length = math.dist(a, b)
+            normal = (away * (b[0] - a[0]) / length, away * (b[1] - a[1]) / length, 0)
+            for i in (0, 1):
+                (ax, ay), (bx, by) = inner[i][k], outer[i][k]
+                m.polygon([(ax, ay, 0), (bx, by, 0), (bx, by, high + wall), (ax, ay, high + wall)], 3.0, normal)
+            (ax, ay), (bx, by) = inner[0][k], inner[1][k]
+            m.polygon([(ax, ay, high), (bx, by, high), (bx, by, high + wall), (ax, ay, high + wall)], 3.0, normal)
+        return m
+
+    cols = []
+    for k in range(len(line) - 1):
+        heading = math.atan2(line[k + 1][1] - line[k][1], line[k + 1][0] - line[k][0])
+        for points in middle:
+            (ax, ay), (bx, by) = points[k], points[k + 1]
+            cols.append((((ax + bx) / 2, (ay + by) / 2, (high + wall) / 2, 0, 0, heading),
+                         bw._box((math.hypot(bx - ax, by - ay) + 0.05, wall, high + wall))))
+        corners = [outer[0][k], outer[0][k + 1], outer[1][k + 1], outer[1][k]]
+        long = max(math.dist(outer[i][k], outer[i][k + 1]) for i in (0, 1))
+        cols.append(((sum(x for x, _ in corners) / 4, sum(y for _, y in corners) / 4, high + wall / 2, 0, 0, heading),
+                     bw._box((long, width + 2 * wall, wall))))
+    links = [bw.mesh_link('walls', (0, 0, 0, 0, 0, 0), bw.mesh_file(f'{key}_outside', outside),
+                          bw.acg('Concrete034', tint=(0.92, 0.92, 0.90)), cols),
+             bw.mesh_link('inside', (0, 0, 0, 0, 0, 0), bw.mesh_file(f'{key}_inside', inside),
+                          bw.acg('Concrete034', tint=(0.50, 0.50, 0.52))),
+             bw.mesh_link('floor', (0, 0, 0, 0, 0, 0), bw.mesh_file(f'{key}_floor', floor),
+                          bw.acg('Concrete034', tint=(0.36, 0.36, 0.36)))]
+    orange = bw.material(texture='gate_frame.png')
+    for name, k, away in (('in', 0, -1), ('out', len(line) - 1, 1)):       # an orange frame marks each mouth
+        a, b = line[k - 1 if k else 0], line[k if k else 1]
+        heading = math.atan2(b[1] - a[1], b[0] - a[0])
+        ox, oy = away * 0.07 * math.cos(heading), away * 0.07 * math.sin(heading)
+        for i, tag in ((0, 'left'), (1, 'right')):
+            x, y = middle[i][k]
+            links.append(bw.box_link(f'mouth_{name}_{tag}', (x + ox, y + oy, (high + wall) / 2, 0, 0, heading),
+                                     (0.12, wall + 0.06, high + wall + 0.06), orange, collide=False))
+        x, y = line[k]
+        links.append(bw.box_link(f'mouth_{name}_top', (x + ox, y + oy, high + wall / 2, 0, 0, heading),
+                                 (0.12, width + 2 * wall + 0.06, wall + 0.06), orange, collide=False))
+    return links
 
 
 # ---------------------------------------------------------------- the delivery farm
@@ -214,10 +312,14 @@ def plants(variant):
 
 # ---------------------------------------------------------------- ground
 
-def _worn():
+def _worn(variant):
     """Worn ground (centre, radius): the doors of the barns, the ends of the alleys, the silo gap,
-    the way into the farm yard."""
+    the way into the farm yard, and the way into the tunnel (its way out lies at the foot of a hill)."""
     spots = []
+    for n in course.tunnels(variant):
+        (ax, ay), (bx, by) = course.tunnel_in_base(n, course.tunnel_line(n)[:2])
+        back = 2.0 / math.dist((ax, ay), (bx, by))
+        spots.append(((ax - (bx - ax) * back, ay - (by - ay) * back), 4.0))
     for n, b in course.LONG_BARNS.items():
         spots += [(_beside(n, forward=side * (b['depth'] / 2 + 4.0)), 5.0) for side in (1, -1)]
     for n, a in course.LONG_ALLEYS.items():
@@ -272,7 +374,7 @@ def ground_parts(variant):
             for k in range(strips):
                 x0, x1 = xa + (xb - xa) * k / strips, xa + (xb - xa) * (k + 1) / strips
                 put('mown' if k % 2 else 'meadow', [(x0, ya), (x1, ya), (x1, yb), (x0, yb)])
-    for (cx, cy), radius in _worn():
+    for (cx, cy), radius in _worn(variant):
         angles = np.linspace(0, 2 * math.pi, 37)[:-1]
         wave = sum(rng.uniform(0.03, 0.09) * np.sin(k * angles + rng.uniform(0, 6.28)) for k in (2, 3, 4))
         rim = [(cx + radius * (0.9 + w) * math.cos(a), cy + radius * (0.9 + w) * math.sin(a)) for a, w in zip(angles, wave)]
@@ -305,7 +407,7 @@ def ground_parts(variant):
         x, y = cx + rng.normal(0, 3.5), cy + rng.normal(0, 3.5)
         if (cover_at(x, y) not in GRASS or bw._in_box(x, y, yard)
                 or min(math.dist((x, y), q) for q in PADS[:2]) < 3.5
-                or any(math.dist((x, y), (kx, ky)) < kr - 3.0 for kx, ky, kr in KEEP_OUT)
+                or any(math.dist((x, y), (kx, ky)) < kr - 3.0 for kx, ky, kr in bw.KEEP_OUT)
                 or any(bw._near_path(x, y, path, 2.2) for path in TRACKS)):
             continue
         px, py = course.place(variant, x, y)[:2]
@@ -491,7 +593,8 @@ def make_world(variant, level, sun_u):
     parts.append('<include><uri>model://x500_fpv</uri><name>x500_fpv_0</name><pose>0 0 0 0 0 0</pose></include>')
     parts.append(bw.pad_cones('land', *course.landing_pad(variant)))
     parts.append(route_buildings(variant, lvl))
-    parts += [bw.gate_model(g, lvl.gate_opening) for g in course.gates(variant)]
+    parts += [bw.gate_model(g, lvl.gate_opening, plate=g.number not in course.tunnels(variant))
+              for g in course.gates(variant)]
     parts += [bw.pole_model(i + 1, x, y, course.ground(variant, x, y)) for i, (x, y) in enumerate(course.poles(variant))]
     parts.append('\n  </world>\n</sdf>\n')
     (bw.WORLDS / f'{name}.sdf').write_text(''.join(parts))
@@ -501,8 +604,8 @@ def make_world(variant, level, sun_u):
 def build(sun_u):
     short = (bw.BASE_ROUTE, bw.PADS, bw.KEEP_OUT)
     try:
-        for variant in course.LONG + course.HILLS:
-            bw.use_route(ROUTE, PADS, KEEP_OUT, ground=course.hills_at if variant in course.HILLS else None)
+        for variant in course.LONG + course.HILLS + course.TUNNEL:
+            bw.use_route(ROUTE, PADS, keep_out(variant), ground=course.hills_at if course.hilly(variant) else None)
             print(f'variant {variant}: route {course.route_length(variant):.1f} m')
             for level in course.LONG_LEVELS:
                 print('  ', make_world(variant, level, sun_u))

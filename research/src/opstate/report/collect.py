@@ -155,7 +155,7 @@ def course_layout(variant, level, opening=None) -> dict | None:
     course = course_module()
     try:
         gates = course.gates(variant)
-        long = getattr(course, "route", lambda v: "short")(variant) in ("long", "hills")
+        long = getattr(course, "route", lambda v: "short")(variant) != "short"      # the layout of 40 gates
         lvl = course.level(variant, level) if hasattr(course, "level") and level in course.LEVELS else course.LEVELS.get(level)
         opening = opening or (lvl.gate_opening if lvl else 3.0)
         layout = {
@@ -168,7 +168,7 @@ def course_layout(variant, level, opening=None) -> dict | None:
             "shapes": [],           # buildings that stand at an angle (the long route): polygons and circles
             "hills": [],            # the hill route: foot circle and height of each hill
         }
-        if getattr(course, "route", lambda v: "short")(variant) == "hills":
+        if getattr(course, "hilly", lambda v: False)(variant):
             for hx, hy, foot, height in course.HILL_DOMES:
                 cx, cy, _ = course.place(variant, hx, hy)
                 layout["hills"].append({"x": cx, "y": cy, "r": foot, "h": height})
@@ -203,6 +203,11 @@ def course_layout(variant, level, opening=None) -> dict | None:
                 for side in (-1, 1):
                     cx, cy, _ = course.place(variant, x - side * offset * math.sin(h), y + side * offset * math.cos(h))
                     layout["shapes"].append({"name": "silo", "x": cx, "y": cy, "r": silo["radius"]})
+        for n in getattr(course, "tunnels", lambda v: {})(variant):       # the tunnel as its outline
+            width = (lvl.tunnel_width if lvl else opening + 2.0) + 2 * course.LONG_TUNNELS[n]["wall"]
+            left, right = course.tunnel_outline(n, width)
+            layout["shapes"].append({"name": "tunnel", "points": [list(course.place(variant, px, py)[:2])
+                                                                  for px, py in course.tunnel_in_base(n, left + right[::-1])]})
         barn = getattr(course, "BARN", None)
         if barn and not long:
             box("barn", barn["x"], barn["y"], barn["width"], barn["depth"])

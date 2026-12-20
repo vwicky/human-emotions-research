@@ -170,3 +170,61 @@ def test_height_above_the_ground_on_the_hill_route():
     state.ground = course.ground("i", 106.0, 46.0)
     assert abs(state.height - 2.5) < 1e-9
     assert "height" in bridge.TELEMETRY_FIELDS
+
+
+# ---------------------------------------------------------------- the tunnel route (variants m to p)
+
+def test_tunnel_route_is_the_hill_route_with_a_tunnel():
+    assert course.route("m") == "tunnel" and course.long_layout("m") and course.hilly("m")
+    assert not course.tunnels("i") and list(course.tunnels("m")) == [37]
+    for hilly, tunnel in zip(course.HILLS, course.TUNNEL):
+        a, b = course.gates(hilly), course.gates(tunnel)
+        for g, t in zip(a, b):
+            assert (g.x, g.y, g.ground) == (t.x, t.y, t.ground)
+            if t.number != 37:
+                assert (g.z, g.yaw) == (t.z, t.yaw)
+        assert b[36].z == 2.5 and a[36].z == 5.0            # the gate in the tunnel stands low
+        assert course.in_building(tunnel) == course.in_building(hilly) | {37}
+        assert course.ground(tunnel, a[3].x, a[3].y) == course.ground(hilly, a[3].x, a[3].y) > 0
+    # the gate in the tunnel faces along the tunnel's middle part, in every layout
+    for variant in course.TUNNEL:
+        g = course.gates(variant)
+        before, gate, after = g[35], g[36], g[37]
+        along = math.atan2(after.y - before.y, after.x - before.x)
+        assert abs(math.remainder(gate.yaw - along, 2 * math.pi)) < 1e-9
+
+
+def test_tunnel_geometry():
+    t = course.LONG_TUNNELS[37]
+    line = course.tunnel_line(37)
+    assert abs(sum(math.dist(a, b) for a, b in zip(line, line[1:])) - (t["arm_in"] + t["middle"] + t["arm_out"])) < 1e-9
+    assert line[1] == (-t["middle"] / 2, 0.0) and line[2] == (t["middle"] / 2, 0.0)
+    mirrored = course.tunnel_line(37, side=-1)
+    assert all(abs(a[0] - b[0]) < 1e-12 and abs(a[1] + b[1]) < 1e-12 for a, b in zip(line, mirrored))
+    for level in ("easy", "medium", "hard"):
+        width = course.level("m", level).tunnel_width
+        left, right = course.tunnel_outline(37, width)
+        for k in range(3):                                  # the same width inside along every part
+            (ax, ay), (bx, by) = line[k], line[k + 1]
+            length = math.dist((ax, ay), (bx, by))
+            for points, sign in ((left, 1), (right, -1)):
+                for px, py in (points[k], points[k + 1]):
+                    off = ((px - ax) * -(by - ay) + (py - ay) * (bx - ax)) / length
+                    assert abs(off - sign * width / 2) < 1e-9
+        # level ground under the tunnel and 3 m around it, clear of the buildings before it
+        outer = course.tunnel_in_base(37, sum(course.tunnel_outline(37, width + 6.0), []))
+        assert all(course.hills_at(x, y) == 0 for x, y in outer)
+        assert min(math.dist(p, course.LONG_GATES[34][:2]) for p in outer) > 25
+    # the way in and the way out point at the gates before and after
+    base = course.tunnel_in_base(37, line)
+    for (ax, ay), (bx, by), gate in ((base[1], base[0], 36), (base[2], base[3], 38)):
+        gx, gy, _ = course.LONG_GATES[gate - 1]
+        turn = math.remainder(math.atan2(gy - by, gx - bx) - math.atan2(by - ay, bx - ax), 2 * math.pi)
+        assert abs(math.degrees(turn)) < 12
+    assert t["height"] > t["gate_height"] + 3.0 / 2 + 0.3   # the widest gate fits under the roof
+
+
+def test_added_tunnel_sessions():
+    plan = _plan()
+    added = protocol.extend_plan(plan, seed=2, route="tunnel")
+    assert len(added) == 3 and {f.route for f in added} == {"tunnel"} and {f.course for f in added} <= set(course.TUNNEL)

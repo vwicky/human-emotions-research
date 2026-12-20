@@ -330,6 +330,10 @@ HILLS_NOTE = ('<b>Траса з пагорбами.</b> Це довга трас
               'схилах, а за гребенем пагорба наступних воріт спершу не видно. Дрон сам тримає висоту над рівнем '
               'старту, а не над землею, тому перед пагорбом треба набирати висоту, а за ним знижуватися. '
               'ALT на екрані пілота показує висоту над землею під дроном.<br><br>')
+TUNNEL_NOTE = ('<b>Траса з тунелем.</b> Це траса з пагорбами, на якій ворота 37 стоять усередині бетонного тунелю '
+               'завдовжки близько 25 м. Тунель має два повороти, тому з входу виходу не видно: влетіть у вхід з '
+               'помаранчевою рамкою, пролетіть крізь ворота 37 і вилетіть з іншого боку. Ворота 37 тут низькі '
+               '(2,5 м), стеля тунелю на висоті 4,4 м. Одразу за виходом починається пагорб з воротами 38.<br><br>')
 DRILL_TASKS = {
     1: ('<b>Вправа 1: керування.</b> Злетіть, пролетіть крізь ворота 1–3, розверніться і сядьте на майданчик H. '
         'Більше в цій вправі нічого не відбувається.<br><br>'),
@@ -574,8 +578,8 @@ class SessionWindow(QMainWindow):
         if p and p.plan and nxt is None:
             if p.can_add_session:           # one more session without training: short or long route
                 self.start.set_text(f'Усі сесії плану виконано. Додати сесію {p.plan["sessions"] + 1}: '
-                                    'коротка траса (2 трійки, 6 польотів), довга траса або траса з пагорбами '
-                                    '(1 трійка, 3 польоти по 40 воріт).')
+                                    'коротка траса (2 трійки, 6 польотів), довга траса, траса з пагорбами або '
+                                    'траса з тунелем (1 трійка, 3 польоти по 40 воріт).')
                 self.start.setEnabled(ready)
             else:
                 self.start.set_text('Усі сесії плану виконано.')
@@ -617,6 +621,8 @@ class SessionWindow(QMainWindow):
             box.setWindowTitle('Додаткова сесія')
             box.setText(f'Додати до плану сесію {p.plan["sessions"] + 1} і почати її? Навчання в ній немає.')
             box.setInformativeText(
+                'Траса з тунелем: траса з пагорбами і тунелем з двома поворотами довкола воріт 37, 1 трійка, '
+                '3 вимірювані польоти по 40 воріт, з погодою.\n'
                 'Траса з пагорбами: довга траса на місцевості з пагорбами, 1 трійка, 3 вимірювані польоти по '
                 '40 воріт, з погодою.\n'
                 f'Довга траса: 1 трійка, 3 вимірювані польоти по 40 воріт (5–7 хв кожен), '
@@ -624,7 +630,8 @@ class SessionWindow(QMainWindow):
                 f'Коротка траса: {protocol.EXTRA_TRIPLETS} трійки, {3 * protocol.EXTRA_TRIPLETS} вимірюваних '
                 'польотів по 12 воріт, як у попередніх сесіях.')
             routes = {box.addButton(text, QMessageBox.AcceptRole): route for text, route in
-                      (('Траса з пагорбами', 'hills'), ('Довга траса', 'long'), ('Коротка траса', 'short'))}
+                      (('Траса з тунелем', 'tunnel'), ('Траса з пагорбами', 'hills'), ('Довга траса', 'long'),
+                       ('Коротка траса', 'short'))}
             box.addButton('Скасувати', QMessageBox.RejectRole)
             box.exec()
             if box.clickedButton() not in routes:
@@ -882,7 +889,8 @@ class SessionWindow(QMainWindow):
             phase = {'drill': f'навчання · {f.title}', 'practice': f'навчання · {f.title} із 4',
                      'measured': f'вимірюваний політ · {f.title}'}[f.phase]
             self.flight_sub.setText(f'Сесія {f.session} · {phase} · траса {f.course.upper()}')
-            task = (DRILL_TASKS[f.stage] if f.phase == 'drill' else HILLS_NOTE + LONG_TASK if f.route == 'hills'
+            task = (DRILL_TASKS[f.stage] if f.phase == 'drill' else TUNNEL_NOTE + HILLS_NOTE + LONG_TASK
+                    if f.route == 'tunnel' else HILLS_NOTE + LONG_TASK if f.route == 'hills'
                     else LONG_TASK if f.route == 'long' else TASK)
             self.task_text.setText(task + CONTROLS + RESTART_RULE[f.phase != 'measured'])
         if self.sim_flight != f.flight:

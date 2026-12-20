@@ -19,6 +19,11 @@ round hills rise from the level land, and some gates stand on their slopes. Ever
 as on the long route, which stays as it was flown in session 5. A gate keeps its height above the
 ground under it, so its height in the world is the ground plus that height.
 
+The tunnel route (decided 20 Dec 2026, variants m to p) is the hill route with a tunnel around
+gate 37: about 25 m of concrete tunnel with two bends, so the way out is not seen from the way in.
+Gate 37 stands in its middle, lower than on the other routes. The hill route stays as it was flown
+in session 6.
+
 Coordinates are Gazebo world coordinates (ENU, metres): x east, y north, z up.
 The drone spawns at the origin, on the start pad, facing east.
 """
@@ -138,6 +143,55 @@ def _line_yaw(points, number):
 
 LONG_FIXED_YAW = {n: _line_yaw(LONG_GATES, n) for n in (*LONG_BARNS, *LONG_ALLEYS, *LONG_SILOS)}
 
+# The tunnel of the tunnel route, by gate number. The gate stands in the middle of a straight middle
+# part that lies along the line from the gate before to the gate after; an arm joins at each end,
+# turned by `bend` towards the gate it leads to (the route turns by 47 degrees at gate 37, the tunnel
+# takes this turn in two bends). The place is the one stretch of the route with level ground and
+# room: late in the flight (87 % of the route), between the alley at gate 35 and the last hill.
+LONG_TUNNELS = {37: {'middle': 8.0, 'arm_in': 10.0, 'arm_out': 6.5, 'bend': math.radians(23.5),
+                     'height': 4.4, 'wall': 0.3, 'gate_height': 2.5}}
+TUNNEL_MARGIN = 2.0     # m: the tunnel is this much wider inside than the gate opening of the level
+TUNNEL_GATES = [(x, y, LONG_TUNNELS[n + 1]['gate_height'] if n + 1 in LONG_TUNNELS else z)
+                for n, (x, y, z) in enumerate(LONG_GATES)]
+TUNNEL_FIXED_YAW = {**LONG_FIXED_YAW, **{n: _line_yaw(LONG_GATES, n) for n in LONG_TUNNELS}}
+
+
+def tunnel_line(number, side=1):
+    """Centre line of a tunnel in its own frame (the gate at the origin, x along the middle part):
+    way in, first bend, second bend, way out. `side` -1 gives the mirrored tunnel."""
+    t = LONG_TUNNELS[number]
+    half, c, s = t['middle'] / 2, math.cos(t['bend']), side * math.sin(t['bend'])
+    return [(-half - t['arm_in'] * c, -t['arm_in'] * s), (-half, 0.0), (half, 0.0),
+            (half + t['arm_out'] * c, -t['arm_out'] * s)]
+
+
+def tunnel_outline(number, width, side=1):
+    """The two sides of a tunnel in its own frame: the centre line moved by half the width to the
+    left and to the right, with mitred corners at the bends. Returns (left, right) point lists."""
+    line = tunnel_line(number, side)
+    sides = []
+    for sign in (1, -1):
+        points = []
+        for k, (x, y) in enumerate(line):
+            dirs = []
+            for a, b in ((k - 1, k), (k, k + 1)):
+                if 0 <= a and b < len(line):
+                    dx, dy = line[b][0] - line[a][0], line[b][1] - line[a][1]
+                    length = math.hypot(dx, dy)
+                    dirs.append((-dy / length, dx / length))        # to the left of the travel
+            nx, ny = sum(d[0] for d in dirs), sum(d[1] for d in dirs)
+            scale = 1.0 / (nx * dirs[0][0] + ny * dirs[0][1])       # mitre: the offset from both parts stays the same
+            points.append((x + sign * width / 2 * nx * scale, y + sign * width / 2 * ny * scale))
+        sides.append(points)
+    return sides
+
+
+def tunnel_in_base(number, points):
+    """Points of a tunnel's own frame in the base layout."""
+    gx, gy, _ = LONG_GATES[number - 1]
+    h = TUNNEL_FIXED_YAW[number]
+    return [(gx + x * math.cos(h) - y * math.sin(h), gy + x * math.sin(h) + y * math.cos(h)) for x, y in points]
+
 # ---------------------------------------------------------------- the hills (variants i to l)
 # Round hills of the base layout: centre, radius of the foot and height, m. Each hill is the cap of a
 # large ball buried in the level land, so its height at a point is a closed formula that the picture,
@@ -210,31 +264,48 @@ VARIANTS = {          # (mirror y, turn by 180 degrees)
     'j': (True, False),
     'k': (False, True),
     'l': (True, True),
+    # the tunnel route: the hill route with a tunnel around gate 37
+    'm': (False, False),
+    'n': (True, False),
+    'o': (False, True),
+    'p': (True, True),
 }
-SHORT, LONG, HILLS = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h'), ('i', 'j', 'k', 'l')
-ROUTES = {'short': SHORT, 'long': LONG, 'hills': HILLS}
+SHORT, LONG, HILLS, TUNNEL = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h'), ('i', 'j', 'k', 'l'), ('m', 'n', 'o', 'p')
+ROUTES = {'short': SHORT, 'long': LONG, 'hills': HILLS, 'tunnel': TUNNEL}
 
 
 def route(variant):
-    """'short' (12 gates, variants a to d), 'long' (40 gates, e to h) or 'hills' (the long route on
-    ground with hills, i to l)."""
-    return 'hills' if variant in HILLS else 'long' if variant in LONG else 'short'
+    """'short' (12 gates, variants a to d), 'long' (40 gates, e to h), 'hills' (the long route on
+    ground with hills, i to l) or 'tunnel' (the hill route with a tunnel, m to p)."""
+    return next(name for name, variants in ROUTES.items() if variant in variants)
 
 
 def long_layout(variant):
-    """True for the routes that use the layout of 40 gates (long and hills)."""
-    return variant in LONG or variant in HILLS
+    """True for the routes that use the layout of 40 gates (long, hills and tunnel)."""
+    return variant in LONG or variant in HILLS or variant in TUNNEL
+
+
+def hilly(variant):
+    """True for the routes on ground with hills (hills and tunnel)."""
+    return variant in HILLS or variant in TUNNEL
+
+
+def tunnels(variant):
+    """The tunnels of a variant by gate number (none but on the tunnel route)."""
+    return LONG_TUNNELS if variant in TUNNEL else {}
 
 
 def ground(variant, x, y):
     """Height of the ground at a point of the world of a variant, m above the start pad."""
-    if variant not in HILLS:
+    if not hilly(variant):
         return 0.0
     return hills_at(*_transform(x, y, *VARIANTS[variant]))      # the placing is its own inverse
 
 
 def _base(variant):
     """Gates, yaw of the gates in buildings, poles, landing pad and delivery of the base layout."""
+    if variant in TUNNEL:
+        return TUNNEL_GATES, TUNNEL_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
     if long_layout(variant):
         return LONG_GATES, LONG_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
     return BASE_GATES, FIXED_YAW, BASE_POLES, LANDING_PAD, DELIVERY
@@ -259,6 +330,10 @@ class Level:
     @property
     def silo_gap(self):
         return self.gate_opening + SILO_MARGIN
+
+    @property
+    def tunnel_width(self):
+        return self.gate_opening + TUNNEL_MARGIN
 
 
 LEVELS = {

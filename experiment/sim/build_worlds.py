@@ -99,8 +99,9 @@ def box_link(name, pose, size, mat, collide=True):
             f'<visual name="v">{geom}{mat}</visual>{col}</link>')
 
 
-def gate_model(gate, opening):
-    """A gate on its two posts. Heights inside the model count from the ground under the gate centre;
+def gate_model(gate, opening, plate=True):
+    """A gate on its two posts (`plate` False: without the number panel above it, for a gate under
+    a low roof). Heights inside the model count from the ground under the gate centre;
     on a slope the posts reach 0.6 m into the ground, so neither of them hangs in the air."""
     w, t = opening, FRAME
     height = gate.z - gate.ground
@@ -117,6 +118,8 @@ def gate_model(gate, opening):
         box_link('bar_top', (0, 0, top, 0, 0, 0), (t, w + 2 * t, t), orange),
         box_link('number', (0, 0, top + 0.55, 0, 0, 0), (0.04, 1.0, 0.7), material(texture=f'gate_{gate.number}.png')),
     ]
+    if not plate:
+        links.pop()
     if bottom > 0.3:
         links.append(box_link('bar_bottom', (0, 0, bottom, 0, 0, 0), (t, w + 2 * t, t), orange))
     return (f'<model name="gate_{gate.number}"><static>true</static>'

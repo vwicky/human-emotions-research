@@ -47,6 +47,14 @@ Why round hills: the simulator of this setup cannot collide with a free surface.
 
 A session on the hill route is one triplet, like on the long route, with its own rotation over the four layouts; in the analysis its levels are strata of their own.
 
+## The tunnel route (added 20 Dec 2026)
+
+The author asked for a tunnel as the next element. The tunnel route is the hill route with a concrete tunnel around gate 37 (courses m to p; the hill route stays as it was flown in session 6). The tunnel is 24.5 m long: a way in of 10 m, a straight middle part of 8 m with gate 37 in its middle, and a way out of 6.5 m, joined by two bends of 23.5 degrees, so the way out is not seen from the way in. Inside it is 2 m wider than the gate opening of the level (5.0, 4.5 and 4.0 m) and 4.4 m high; gate 37 stands at 2.5 m instead of 5 m and has no number panel. Each mouth has an orange frame. Right behind the way out the last hill begins, with gate 38 on its slope.
+
+Why there: a crash ends a measured flight, so the tunnel stands late in the route (87 % of its length), where a crash costs little of the flight; and it is the one stretch with level ground and room, between the alley at gate 35 and the last hill. The route turns by 47 degrees at gate 37, and the tunnel takes this turn in its two bends. The wind acts inside the tunnel as outside (as in the barns); events can fall inside it.
+
+A session on the tunnel route is one triplet with its own rotation over the four layouts; in the analysis its levels are strata of their own.
+
 ## Users, free flights and the session window
 
 Added 13 Dec 2026 at the author's request. The session window starts with the username, so recordings of different people cannot be mixed up: the name (letters of any alphabet, digits, hyphen, underscore) is the name of the folder under `recordings/`. A new user confirms the consent to the recording once (`consent.json`). Then there are two ways on:

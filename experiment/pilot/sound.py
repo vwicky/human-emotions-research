@@ -112,8 +112,8 @@ def _material(model, link, radius):
         return 'hollow metal'
     if model.startswith(('route_barn', 'barn', 'far_barn', 'tool_shed')):
         return 'hollow metal' if link == 'roof' else 'wood'       # steel roofs on wooden walls
-    if model.startswith(('alley_shed', 'house')):
-        return 'masonry'                                          # plastered walls, tiled roofs
+    if model.startswith(('alley_shed', 'house', 'route_tunnel')):
+        return 'masonry'                                          # plastered walls, tiled roofs; the concrete tunnel
     if model.startswith(('fence', 'field_gate', 'farm_extras', 'power_line')):
         return 'wood'
     if 'bale' in model:

@@ -167,6 +167,8 @@ def course_layout(variant, level, opening=None) -> dict | None:
             "buildings": [],
             "shapes": [],           # buildings that stand at an angle (the long route): polygons and circles
             "hills": [],            # the hill route: foot circle and height of each hill
+            "signs": [{"n": s.number, "x": s.x, "y": s.y, "side": "left" if s.side > 0 else "right"}
+                      for s in getattr(course, "signs", lambda v: [])(variant)],      # the sign route
         }
         if getattr(course, "hilly", lambda v: False)(variant):
             for hx, hy, foot, height in course.HILL_DOMES:

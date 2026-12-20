@@ -446,8 +446,13 @@ class Console:
         nxt = f.tracker.next_gate
         target = f'GATE {nxt}' if nxt else ('DELIVERY  farm yard' if f.delivered_at is None and self.drill != 1
                                              else 'LAND  H')
+        sign = f.signs.next_sign
+        if not nxt and sign is not None and f.delivered_at is None:      # the sign route: the signs before the yard
+            target = f'SIGN {sign.number}  PASS {"LEFT" if sign.side > 0 else "RIGHT"}'
         passed = sum(e.result == 'passed' for e in f.tracker.events)
         missed = sum(e.result == 'missed' for e in f.tracker.events)
+        if f.sign_note:
+            self.toast, f.sign_note = (f.sign_note[0], now), None
         clock = (f'{int(t // 60):02d}:{int(t % 60):02d}', self.small, DIM)
         if self.free:
             top = self._lines([clock, ('FREE FLIGHT', self.big, FG)], (w // 2, 14), anchor='midtop')

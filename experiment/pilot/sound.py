@@ -106,7 +106,7 @@ def _material(model, link, radius):
     """Material of a collision shape from the names the world generator gives."""
     if model.startswith(('gate', 'alley_canopy')):
         return 'metal'
-    if model.startswith('pole'):
+    if model.startswith(('pole', 'sign')):
         return 'metal'
     if 'silo' in model:
         return 'hollow metal'

@@ -1,6 +1,8 @@
 """The worlds of the long route (variants e to h, 3 levels each; decided 20 Dec 2026) and of the
 hill route (variants i to l: the same route and countryside on ground with hills, course.HILL_DOMES)
-and of the tunnel route (variants m to p: the hill route with a tunnel around gate 37).
+and of the tunnel route (variants m to p: the hill route with a tunnel around gate 37) and of the
+sign route (variants q to t: the tunnel route with four road signs on a gravel lane from gate 40
+to the delivery yard).
 
 Called by build_worlds.py, whose pieces it uses: materials, buildings, plants, the clearance
 rules and the world header. The countryside is a larger piece of the same kind of land as on the
@@ -389,6 +391,24 @@ def ground_parts(variant):
                for x, y in zip(np.linspace(ax, bx, 20), np.linspace(ay, by, 20))):
             raise ValueError('a farm track crosses a hill')
 
+    # the sign route: a gravel lane from behind gate 40 down the hill to the farm yard; the signs stand on it
+    lane = meshes.Mesh()
+    if course.signs(variant):
+        (gx, gy, _), (dx, dy) = course.LONG_GATES[course.LONG_SIGNS['after'] - 1], course.LONG_DELIVERY
+        length = math.dist((gx, gy), (dx, dy))
+        ux, uy = (dx - gx) / length, (dy - gy) / length
+        steps = np.arange(4.0, length - 8.4, 1.0)
+
+        def edge(along, left):
+            x, y = gx + along * ux - left * uy, gy + along * uy + left * ux
+            return (*course.place(variant, x, y)[:2], bw.ground(x, y) + 0.04), (along / 2.0, left / 2.0), _placed_normal(variant, x, y)
+
+        for a, b in zip(steps, steps[1:]):
+            quad = [edge(a, -1.2), edge(b, -1.2), edge(b, 1.2), edge(a, 1.2)]
+            if mirrored:
+                quad = quad[::-1]
+            lane.smooth(*zip(*quad))
+
     # grass tufts in clusters beside the route, in the grass fields only
     tufts = meshes.Mesh()
     legs = list(zip(ROUTE, ROUTE[1:]))
@@ -408,7 +428,9 @@ def ground_parts(variant):
         if (cover_at(x, y) not in GRASS or bw._in_box(x, y, yard)
                 or min(math.dist((x, y), q) for q in PADS[:2]) < 3.5
                 or any(math.dist((x, y), (kx, ky)) < kr - 3.0 for kx, ky, kr in bw.KEEP_OUT)
-                or any(bw._near_path(x, y, path, 2.2) for path in TRACKS)):
+                or any(bw._near_path(x, y, path, 2.2) for path in TRACKS)
+                or (course.signs(variant) and bw._near_path(x, y, [course.LONG_GATES[course.LONG_SIGNS['after'] - 1][:2],
+                                                                   course.LONG_DELIVERY], 2.4))):
             continue
         px, py = course.place(variant, x, y)[:2]
         half = rng.integers(2) * 0.5
@@ -430,6 +452,10 @@ def ground_parts(variant):
                    f'<material><diffuse>1 1 1 1</diffuse><specular>0.05 0.05 0.05 1</specular>'
                    f'<pbr><metal><albedo_map>{bw.TEX}/{bw.RUTS}</albedo_map><roughness>0.95</roughness>'
                    f'<metalness>0</metalness></metal></pbr></material></visual>')
+    if lane.f:
+        uri = bw.mesh_file(f'ground_{variant}_lane', lambda: lane)
+        visuals.append(f'<visual name="lane"><cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
+                       f'{bw.acg("Gravel043")}</visual>')
     uri = bw.mesh_file(f'ground_{variant}_tufts', lambda: tufts)
     visuals.append(f'<visual name="tufts"><cast_shadows>false</cast_shadows><geometry><mesh><uri>{uri}</uri></mesh></geometry>'
                    f'<material><diffuse>0.82 0.88 0.68 1</diffuse><specular>0.03 0.03 0.03 1</specular>'
@@ -596,6 +622,7 @@ def make_world(variant, level, sun_u):
     parts += [bw.gate_model(g, lvl.gate_opening, plate=g.number not in course.tunnels(variant))
               for g in course.gates(variant)]
     parts += [bw.pole_model(i + 1, x, y, course.ground(variant, x, y)) for i, (x, y) in enumerate(course.poles(variant))]
+    parts += [bw.sign_model(sign) for sign in course.signs(variant)]
     parts.append('\n  </world>\n</sdf>\n')
     (bw.WORLDS / f'{name}.sdf').write_text(''.join(parts))
     return name, greenery.count
@@ -604,7 +631,7 @@ def make_world(variant, level, sun_u):
 def build(sun_u):
     short = (bw.BASE_ROUTE, bw.PADS, bw.KEEP_OUT)
     try:
-        for variant in course.LONG + course.HILLS + course.TUNNEL:
+        for variant in course.LONG + course.HILLS + course.TUNNEL + course.SIGNS:
             bw.use_route(ROUTE, PADS, keep_out(variant), ground=course.hills_at if course.hilly(variant) else None)
             print(f'variant {variant}: route {course.route_length(variant):.1f} m')
             for level in course.LONG_LEVELS:

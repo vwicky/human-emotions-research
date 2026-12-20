@@ -808,6 +808,15 @@ function drawMap(box, rec, f) {
       if (b.r) svg.append(s('circle', {cx: X(b.x), cy: Y(b.y), r: Math.max(2, b.r * k), fill: '#dedede'}));
       else svg.append(s('polygon', {points: b.points.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' '), fill: '#dedede'}));
     }
+    // the sign route: each road sign as a small square, coloured by how it was settled
+    const signResults = {};
+    for (const e of f.events) if (e.event === 'sign') signResults[e.sign] = e;
+    for (const sg of course.signs || []) {
+      const e = signResults[sg.n];
+      const colour = !e ? 'var(--axis)' : e.result === 'passed' ? 'var(--good)' : 'var(--critical)';
+      svg.append(tipOn(s('rect', {x: X(sg.x) - 4, y: Y(sg.y) - 4, width: 8, height: 8, fill: colour, stroke: 'var(--surface)'}), 'Sign ' + sg.n + ' · pass on the ' + sg.side + (e ? ' · ' + e.result.replace('_', ' ') : ' · not reached'),
+        e && ok(e.offset) ? [{name: 'to the side of the sign', value: fmt.n(Math.abs(e.offset), 2) + ' m on its ' + (e.offset > 0 ? 'left' : 'right')}, {name: 'height above the ground', value: fmt.n(e.height, 1) + ' m'}] : []));
+    }
     const sheds = course.buildings.filter(b => b.name === 'shed');
     if (sheds.length) { const b = sheds.reduce((a, c) => c.x < a.x ? c : a); svg.append(s('text', {x: X(b.x) - 4, y: Y(b.y + b.h / 2) + 4, 'text-anchor': 'end', text: 'alley'})); }
     for (const p of course.poles) svg.append(s('circle', {cx: X(p[0]), cy: Y(p[1]), r: 2.5, fill: 'var(--ink-2)'}));

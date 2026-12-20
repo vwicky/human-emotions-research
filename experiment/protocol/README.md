@@ -55,6 +55,16 @@ Why there: a crash ends a measured flight, so the tunnel stands late in the rout
 
 A session on the tunnel route is one triplet with its own rotation over the four layouts; in the analysis its levels are strata of their own.
 
+## The sign route (added 20 Dec 2026)
+
+The author asked for road signs to weave between as the next element. The sign route is the tunnel route with four road signs on the way from gate 40 down the last hill to the delivery yard (courses q to t; the tunnel route stays as it was flown in session 7). A gravel lane marks the way. The signs stand on the lane, 9, 18.5, 28 and 37.5 m behind gate 40, so a straight flight is blocked; the first two stand on the slope. Each sign is a board of 0.9 m with a blue disc and a white arrow that points down to the side on which to pass it, left and right in turn (in the mirrored layouts right and left). The pilot window names the next sign and its side.
+
+Unlike the slalom poles, the signs are settled like gates. A sign is settled when the drone crosses the line through it, square to the lane, within 8 m of it: `passed` on the side of the arrow, `wrong_side`, or `over` when it was crossed more than 4.5 m above the ground (the board ends at 3.05 m). A sign that was never crossed is `missed`. Each one is an event `sign` in `events.jsonl` (with the side asked for, the distance to the side and the height), and the summary of a flight has `signs_total`, `signs_passed`, `signs_wrong_side`, `signs_over` and `signs_missed`. The analysis of errors does not use them yet.
+
+Why there: it is the one leg of the route with room (53 m without a gate), and it lies after the last gate, so a crash at a sign costs almost none of the flight. The leg after the delivery was left free for the landing.
+
+A session on the sign route is one triplet with its own rotation over the four layouts; in the analysis its levels are strata of their own.
+
 ## Users, free flights and the session window
 
 Added 13 Dec 2026 at the author's request. The session window starts with the username, so recordings of different people cannot be mixed up: the name (letters of any alphabet, digits, hyphen, underscore) is the name of the folder under `recordings/`. A new user confirms the consent to the recording once (`consent.json`). Then there are two ways on:

@@ -78,6 +78,19 @@ def make_textures():
         d.rectangle([0, k, 63, k + 63], fill=(210, 30, 30))
     img.save(TEXTURES / 'pole.png')
 
+    # road signs "pass on this side": a blue disc with a white arrow that points down to the side to
+    # take, on a white board (the sign route)
+    for name, flip in (('sign_left', False), ('sign_right', True)):
+        img = Image.new('RGB', (512, 512), (245, 245, 245))
+        d = ImageDraw.Draw(img)
+        d.ellipse([20, 20, 492, 492], fill=(245, 245, 245), outline=(20, 20, 20), width=6)
+        d.ellipse([34, 34, 478, 478], fill=(20, 80, 180))
+        d.line([350, 150, 205, 295], fill=(255, 255, 255), width=58)                # the shaft, down to the left
+        d.polygon([(120, 380), (150, 215), (285, 350)], fill=(255, 255, 255))      # the head
+        if flip:
+            img = img.transpose(Image.FLIP_LEFT_RIGHT)
+        img.save(TEXTURES / f'{name}.png')
+
 
 # ---------------------------------------------------------------- SDF pieces
 
@@ -137,6 +150,22 @@ def pole_model(i, x, y, ground=0.0):
     return (f'<model name="pole_{i}"><static>true</static><pose>{x:.3f} {y:.3f} {f"{3 + ground:.3f}" if ground else "3"} 0 0 0</pose>'
             f'<link name="link"><visual name="v">{geom}{material(texture="pole.png")}</visual>'
             f'<collision name="c">{geom}</collision></link></model>')
+
+
+def sign_model(sign):
+    """A road sign of the sign route: a square board on a post, its face towards the drone that comes
+    along the route. On a slope the post reaches into the ground."""
+    half = course.SIGN_SIZE / 2
+    post = course.SIGN_CENTRE - half + 0.6
+    cyl = f'<geometry><cylinder><radius>0.045</radius><length>{post:.3f}</length></cylinder></geometry>'
+    face = material(texture='sign_left.png' if sign.side > 0 else 'sign_right.png')
+    return (f'<model name="sign_{sign.number}"><static>true</static>'
+            f'<pose>{sign.x:.3f} {sign.y:.3f} {sign.ground:.3f} 0 0 {sign.yaw:.4f}</pose>'
+            f'<link name="post"><pose>0 0 {post / 2 - 0.6:.3f} 0 0 0</pose><visual name="v">{cyl}{material((0.62, 0.64, 0.66))}</visual>'
+            f'<collision name="c">{cyl}</collision></link>'
+            f'{box_link("plate", (0, 0, course.SIGN_CENTRE, 0, 0, 0), (0.04, course.SIGN_SIZE, course.SIGN_SIZE), face)}'
+            f'{box_link("back", (0.03, 0, course.SIGN_CENTRE, 0, 0, 0), (0.02, course.SIGN_SIZE, course.SIGN_SIZE), material((0.55, 0.57, 0.60)), collide=False)}'
+            '</model>')
 
 
 def pad_model(name, x, y, texture):

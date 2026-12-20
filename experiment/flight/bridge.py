@@ -226,6 +226,62 @@ class GateTracker:
         return self.current + 1 if self.current < len(self.gates) else None
 
 
+@dataclass
+class SignEvent:
+    time: float
+    sign: int
+    result: str            # passed, wrong_side, over or missed
+    side: str              # the side the sign asks for: left or right
+    offset: float          # distance to the side of the sign at the crossing, m (positive: on its left; NaN if missed)
+    height: float          # height above the ground at the crossing, m (NaN if missed)
+
+
+class SignTracker:
+    """Follows the road signs of the sign route in order. A sign is settled when the drone crosses
+    the line through it, square to the way, not farther to the side than course.SIGN_NEAR: passed
+    on the side its arrow shows, on the wrong side, or flown over (higher than course.SIGN_OVER
+    above the ground). A crossing of a later sign also settles the ones before it, as missed."""
+
+    def __init__(self, variant):
+        self.signs = course.signs(variant)
+        self.current = 0
+        self.events = []
+        self._last = None
+
+    @staticmethod
+    def _local(sign, p):
+        dx, dy = p[0] - sign.x, p[1] - sign.y
+        return dx * math.cos(sign.yaw) + dy * math.sin(sign.yaw), -dx * math.sin(sign.yaw) + dy * math.cos(sign.yaw)
+
+    def update(self, t, p, height):
+        """Feed a position and the height above the ground; returns the new sign events."""
+        new = []
+        if self._last is not None:
+            last_p, last_height = self._last
+            for k in range(self.current, len(self.signs)):
+                sign = self.signs[k]
+                (a0, c0), (a1, c1) = self._local(sign, last_p), self._local(sign, p)
+                if a0 < 0 <= a1:
+                    f = -a0 / (a1 - a0)
+                    across, high = c0 + f * (c1 - c0), last_height + f * (height - last_height)
+                    if abs(across) > course.SIGN_NEAR:
+                        continue
+                    name = lambda s: 'left' if s.side > 0 else 'right'      # noqa: E731
+                    for skipped in range(self.current, k):
+                        new.append(SignEvent(t, skipped + 1, 'missed', name(self.signs[skipped]), float('nan'), float('nan')))
+                    result = 'over' if high > course.SIGN_OVER else 'passed' if across * sign.side > 0 else 'wrong_side'
+                    new.append(SignEvent(t, k + 1, result, name(sign), across, high))
+                    self.current = k + 1
+                    break
+        self._last = (p.copy(), height)
+        self.events += new
+        return new
+
+    @property
+    def next_sign(self):
+        return self.signs[self.current] if self.current < len(self.signs) else None
+
+
 def route_points(variant):
     """Ideal route: start pad, gate centres, delivery, landing pad (at a takeoff height of 2.5 m; the
     three pads stand on level ground at the height of the start)."""
@@ -301,6 +357,8 @@ class Flight:
         self.variant, self.level = variant, level
         mav.variant = variant                   # the state now knows the ground under the drone
         self.tracker = GateTracker(variant, level.gate_opening, gates_limit)
+        self.signs = SignTracker(variant)       # empty but on the sign route
+        self.sign_note = None                   # (text, good) of the latest sign, read and cleared by the console
         self.route = route_points(variant)
         legs = np.linalg.norm(np.diff(self.route[:, :2], axis=0), axis=1)
         self._leg_start = np.concatenate([[0.0], np.cumsum(legs)])     # route length at each route point
@@ -350,6 +408,10 @@ class Flight:
             self.rates.append(s.rates)
             for e in self.tracker.update(now, s.position):
                 self.recorder.event('gate', **asdict(e))
+            for e in self.signs.update(now, s.position, s.height):
+                self.recorder.event('sign', **asdict(e))
+                self.sign_note = (f'SIGN {e.sign}: ' + {'passed': 'PASSED', 'wrong_side': 'WRONG SIDE', 'over': 'FLOWN OVER',
+                                                       'missed': 'MISSED'}[e.result], e.result == 'passed')
             self._advance(s.position)
         if s.armed:
             self._track_tilt(math.degrees(max(abs(s.attitude[0]), abs(s.attitude[1]))), now)
@@ -482,4 +544,14 @@ class Flight:
             'landing_distance_m': landing,
             'landed_on_pad': landing <= PAD_RADIUS,
             'flight_time_s': (self.t_disarmed or time.time()) - self.t_armed if self.t_armed else None,
+            **self._sign_summary(),
         }
+
+    def _sign_summary(self):
+        """The road signs of the sign route (no entries on the other routes)."""
+        if not self.signs.signs:
+            return {}
+        count = lambda result: sum(e.result == result for e in self.signs.events)       # noqa: E731
+        passed = count('passed')
+        return {'signs_total': len(self.signs.signs), 'signs_passed': passed, 'signs_wrong_side': count('wrong_side'),
+                'signs_over': count('over'), 'signs_missed': len(self.signs.signs) - passed - count('wrong_side') - count('over')}

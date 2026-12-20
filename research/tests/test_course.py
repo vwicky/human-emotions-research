@@ -228,3 +228,60 @@ def test_added_tunnel_sessions():
     plan = _plan()
     added = protocol.extend_plan(plan, seed=2, route="tunnel")
     assert len(added) == 3 and {f.route for f in added} == {"tunnel"} and {f.course for f in added} <= set(course.TUNNEL)
+
+
+# ---------------------------------------------------------------- the sign route (variants q to t)
+
+def test_sign_route_is_the_tunnel_route_with_signs():
+    assert course.route("q") == "signs" and course.long_layout("q") and course.hilly("q") and list(course.tunnels("q")) == [37]
+    assert not course.signs("m") and not course.signs("a")
+    for tunnel, signs in zip(course.TUNNEL, course.SIGNS):
+        assert course.gates(tunnel) == course.gates(signs) and course.poles(tunnel) == course.poles(signs)
+        placed = course.signs(signs)
+        assert [s.number for s in placed] == [1, 2, 3, 4]
+        gate, drop = course.gates(signs)[39], course.delivery(signs)
+        length = math.dist((gate.x, gate.y), drop)
+        for s, along in zip(placed, course.LONG_SIGNS["at"]):
+            # on the straight way from gate 40 to the delivery point, facing along it
+            assert abs(math.dist((gate.x, gate.y), (s.x, s.y)) - along) < 1e-9
+            assert abs(math.dist((s.x, s.y), drop) - (length - along)) < 1e-9
+            assert abs(math.remainder(s.yaw - math.atan2(drop[1] - gate.y, drop[0] - gate.x), 2 * math.pi)) < 1e-9
+            assert abs(s.ground - course.ground(signs, s.x, s.y)) < 1e-12
+        mirror = course.VARIANTS[signs][0]
+        assert [s.side for s in placed] == [(-x if mirror else x) for x in course.LONG_SIGNS["sides"]]
+        assert math.dist((placed[-1].x, placed[-1].y), drop) > 12          # room to land in the yard
+
+
+def test_signs_are_settled_like_gates():
+    pytest.importorskip("pymavlink")
+    from flight import bridge
+
+    def fly(variant, track):
+        tracker = bridge.SignTracker(variant)
+        for k, (x, y, height) in enumerate(track):
+            tracker.update(float(k), np.array([x, y, 3.0]), height)
+        return [(e.sign, e.result) for e in tracker.events]
+
+    def beside(sign, back, left):
+        return (sign.x + back * math.cos(sign.yaw) - left * math.sin(sign.yaw),
+                sign.y + back * math.sin(sign.yaw) + left * math.cos(sign.yaw))
+
+    for variant in ("q", "r"):
+        signs = course.signs(variant)
+        weave = [(*beside(s, back, 1.5 * s.side), 2.5) for s in signs for back in (-2.0, 2.0)]
+        assert fly(variant, weave) == [(1, "passed"), (2, "passed"), (3, "passed"), (4, "passed")]
+        left = [(*beside(s, back, 1.5), 2.5) for s in signs for back in (-2.0, 2.0)]             # always on the left
+        assert [r for _, r in fly(variant, left)] == [("passed" if s.side > 0 else "wrong_side") for s in signs]
+        high = [(*beside(s, back, 1.5 * s.side), 6.0) for s in signs for back in (-2.0, 2.0)]
+        assert [r for _, r in fly(variant, high)] == ["over"] * 4
+        late = [(*beside(s, back, 1.5 * s.side), 2.5) for s in signs[2:] for back in (-2.0, 2.0)]    # joins at sign 3
+        assert fly(variant, late) == [(1, "missed"), (2, "missed"), (3, "passed"), (4, "passed")]
+        far = [(*beside(s, back, 20.0), 2.5) for s in signs for back in (-2.0, 2.0)]             # passes 20 m to the side
+        assert fly(variant, far) == []
+    assert fly("m", [(60.0, -80.0, 2.0), (70.0, -50.0, 2.0)]) == []
+
+
+def test_added_sign_sessions():
+    plan = _plan()
+    added = protocol.extend_plan(plan, seed=2, route="signs")
+    assert len(added) == 3 and {f.route for f in added} == {"signs"} and {f.course for f in added} <= set(course.SIGNS)

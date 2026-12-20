@@ -24,6 +24,12 @@ gate 37: about 25 m of concrete tunnel with two bends, so the way out is not see
 Gate 37 stands in its middle, lower than on the other routes. The hill route stays as it was flown
 in session 6.
 
+The sign route (decided 20 Dec 2026, variants q to t) is the tunnel route with four road signs on
+the way from gate 40 down to the delivery yard. They stand on the line of the route, so the pilot
+has to weave; each one shows with an arrow on which side to pass it, left and right in turn. A
+sign is settled like a gate (passed, wrong side, flown over, missed). The tunnel route stays as it
+was flown in session 7.
+
 Coordinates are Gazebo world coordinates (ENU, metres): x east, y north, z up.
 The drone spawns at the origin, on the start pad, facing east.
 """
@@ -156,6 +162,16 @@ TUNNEL_GATES = [(x, y, LONG_TUNNELS[n + 1]['gate_height'] if n + 1 in LONG_TUNNE
 TUNNEL_FIXED_YAW = {**LONG_FIXED_YAW, **{n: _line_yaw(LONG_GATES, n) for n in LONG_TUNNELS}}
 
 
+# The road signs of the sign route: on the straight way from a gate to the delivery point, at these
+# distances from the gate (m), each to be passed on the given side (1: on its left, -1: on its
+# right, seen along the way). The first two stand on the slope of the last hill.
+LONG_SIGNS = {'after': 40, 'at': (9.0, 18.5, 28.0, 37.5), 'sides': (1, -1, 1, -1)}
+SIGN_CENTRE = 2.6       # m: height of the middle of a sign plate above the ground
+SIGN_SIZE = 0.9         # m: width and height of a sign plate
+SIGN_OVER = 4.5         # m above the ground: a sign crossed higher than this was flown over, not passed
+SIGN_NEAR = 8.0         # m to the side: a crossing farther from a sign than this does not settle it
+
+
 def tunnel_line(number, side=1):
     """Centre line of a tunnel in its own frame (the gate at the origin, x along the middle part):
     way in, first bend, second bend, way out. `side` -1 gives the mirrored tunnel."""
@@ -269,30 +285,37 @@ VARIANTS = {          # (mirror y, turn by 180 degrees)
     'n': (True, False),
     'o': (False, True),
     'p': (True, True),
+    # the sign route: the tunnel route with road signs before the delivery yard
+    'q': (False, False),
+    'r': (True, False),
+    's': (False, True),
+    't': (True, True),
 }
 SHORT, LONG, HILLS, TUNNEL = ('a', 'b', 'c', 'd'), ('e', 'f', 'g', 'h'), ('i', 'j', 'k', 'l'), ('m', 'n', 'o', 'p')
-ROUTES = {'short': SHORT, 'long': LONG, 'hills': HILLS, 'tunnel': TUNNEL}
+SIGNS = ('q', 'r', 's', 't')
+ROUTES = {'short': SHORT, 'long': LONG, 'hills': HILLS, 'tunnel': TUNNEL, 'signs': SIGNS}
 
 
 def route(variant):
     """'short' (12 gates, variants a to d), 'long' (40 gates, e to h), 'hills' (the long route on
-    ground with hills, i to l) or 'tunnel' (the hill route with a tunnel, m to p)."""
+    ground with hills, i to l), 'tunnel' (the hill route with a tunnel, m to p) or 'signs' (the
+    tunnel route with road signs, q to t)."""
     return next(name for name, variants in ROUTES.items() if variant in variants)
 
 
 def long_layout(variant):
-    """True for the routes that use the layout of 40 gates (long, hills and tunnel)."""
-    return variant in LONG or variant in HILLS or variant in TUNNEL
+    """True for the routes that use the layout of 40 gates (all but the short one)."""
+    return variant in VARIANTS and variant not in SHORT
 
 
 def hilly(variant):
-    """True for the routes on ground with hills (hills and tunnel)."""
-    return variant in HILLS or variant in TUNNEL
+    """True for the routes on ground with hills (hills, tunnel and signs)."""
+    return variant in HILLS or variant in TUNNEL or variant in SIGNS
 
 
 def tunnels(variant):
-    """The tunnels of a variant by gate number (none but on the tunnel route)."""
-    return LONG_TUNNELS if variant in TUNNEL else {}
+    """The tunnels of a variant by gate number (on the tunnel route and the sign route)."""
+    return LONG_TUNNELS if variant in TUNNEL or variant in SIGNS else {}
 
 
 def ground(variant, x, y):
@@ -304,7 +327,7 @@ def ground(variant, x, y):
 
 def _base(variant):
     """Gates, yaw of the gates in buildings, poles, landing pad and delivery of the base layout."""
-    if variant in TUNNEL:
+    if tunnels(variant):
         return TUNNEL_GATES, TUNNEL_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
     if long_layout(variant):
         return LONG_GATES, LONG_FIXED_YAW, LONG_POLES, LONG_LANDING_PAD, LONG_DELIVERY
@@ -391,6 +414,33 @@ def gates(variant):
             yaw = fixed_yaw[i + 1] * (-1 if mirror else 1) + (math.pi if turn else 0.0)
         under = ground(variant, x, y)
         result.append(Gate(i + 1, x, y, z + under, yaw, under))
+    return result
+
+
+@dataclass(frozen=True)
+class Sign:
+    number: int
+    x: float
+    y: float
+    yaw: float            # direction of travel past the sign, rad
+    side: int             # 1: pass on its left, -1: on its right (seen along the travel)
+    ground: float         # height of the ground under it
+
+
+def signs(variant):
+    """The road signs of a variant in flight order (none but on the sign route)."""
+    if variant not in SIGNS:
+        return []
+    mirror, turn = VARIANTS[variant]
+    gx, gy, _ = LONG_GATES[LONG_SIGNS['after'] - 1]
+    dx, dy = LONG_DELIVERY
+    length = math.dist((gx, gy), (dx, dy))
+    ux, uy = (dx - gx) / length, (dy - gy) / length
+    result = []
+    for k, (along, side) in enumerate(zip(LONG_SIGNS['at'], LONG_SIGNS['sides'])):
+        x, y, yaw = place(variant, gx + along * ux, gy + along * uy, math.atan2(uy, ux))
+        # in a mirrored layout left and right change places
+        result.append(Sign(k + 1, x, y, yaw, -side if mirror else side, ground(variant, x, y)))
     return result
 
 

@@ -12,7 +12,8 @@ Design (decided 10 and 13 Dec 2026, see experiment/protocol/README.md):
   (19 Dec 2026) or 1 triplet on the long route of 40 gates (20 Dec 2026; a flight took the author 5
   to 7 minutes, and the level also sets the weather), or 1 triplet on the hill route (the long
   route on ground with hills, 20 Dec 2026) or on the tunnel route (the hill route with a tunnel
-  around gate 37, 20 Dec 2026);
+  around gate 37, 20 Dec 2026) or on the sign route (the tunnel route with four road signs to
+  weave between before the delivery yard, 20 Dec 2026);
 - after each practice and measured flight a stress rating, valence and arousal and the raw
   NASA-TLX (none after a drill); KSS at the start and end of a session; a short questionnaire
   after the last flight of a session;
@@ -31,7 +32,9 @@ VARIANTS = ('a', 'b', 'c', 'd')
 LONG_VARIANTS = ('e', 'f', 'g', 'h')       # the long route, the same four layouts (sim/course.py)
 HILL_VARIANTS = ('i', 'j', 'k', 'l')       # the hill route: the long route on ground with hills
 TUNNEL_VARIANTS = ('m', 'n', 'o', 'p')     # the tunnel route: the hill route with a tunnel around gate 37
-ROUTE_VARIANTS = {'short': VARIANTS, 'long': LONG_VARIANTS, 'hills': HILL_VARIANTS, 'tunnel': TUNNEL_VARIANTS}
+SIGN_VARIANTS = ('q', 'r', 's', 't')       # the sign route: the tunnel route with road signs before the delivery yard
+ROUTE_VARIANTS = {'short': VARIANTS, 'long': LONG_VARIANTS, 'hills': HILL_VARIANTS, 'tunnel': TUNNEL_VARIANTS,
+                  'signs': SIGN_VARIANTS}
 # The session window and the questionnaires are in Ukrainian (decided 13 Dec 2026; the pilots are
 # Ukrainian speakers), the pilot window and the radio stay in English. The scales are the author's
 # own translations of the English originals; no validated Ukrainian versions were at hand.
@@ -61,7 +64,7 @@ class PlannedFlight:
     course: str
     seed: int
     stage: int | None = None    # number of the drill or practice flight, 1 to 4
-    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (e to h); 'hills' (i to l) and 'tunnel' (m to p): 40 gates
+    route: str = 'short'        # 'short': 12 gates (courses a to d); 'long': 40 gates (e to h); 'hills' (i to l), 'tunnel' (m to p) and 'signs' (q to t): 40 gates
 
     @property
     def rated(self):
@@ -376,7 +379,8 @@ class Participant:
                         'distractions_late', 'distractions_missed', 'distractions_unresolved',
                         'distraction_response_mean_s', 'false_responses', 'false_alarm', 'false_wrong_button',
                         'false_after_event', 'false_upset', 'consequences', 'wind_direction_rad',
-                        'gates_total', 'route_m', 'weather', 'wind_mean_ms', 'gust_peak_ms'):
+                        'gates_total', 'route_m', 'weather', 'wind_mean_ms', 'gust_peak_ms',
+                        'signs_total', 'signs_passed', 'signs_wrong_side', 'signs_over', 'signs_missed'):
                 row[key] = summary.get(key)
             row['stress'] = ratings['stress']
             row['valence'], row['arousal'] = ratings.get('valence'), ratings.get('arousal')

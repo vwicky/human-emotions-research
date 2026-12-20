@@ -25,6 +25,7 @@ dependencies = [
     "transformers>=4.50",                # ViT export to ONNX only
     "pyyaml>=6",
     "tqdm>=4.67",
+    "umap-learn>=0.6",                   # the map of the combined signals (opstate.analysis.embedding)
 ]
 
 [project.scripts]

@@ -1,5 +1,7 @@
 # Open questions before step 2
 
+Read this first (20 Dec 2026): every question below is closed. The column "Recommendation" is the proposal made before the decision and differs from the decision for A2, A4, A6, B4, B5, B6, C5, C6 and C7; the decisions are in the "Decisions" sections of notes 05, 06 and 07 and in notes 08. Whether the own recordings count against the 10 GB budget was answered: they do not (notes 05 and 08).
+
 Status: 7 Dec 2026, updated 10 Dec 2026. All questions raised by the three surveys, in one place. Each is decided by the author; the recommendation is a proposal. Decisions are then written into the "Decisions" section of the survey they belong to.
 
 Update 10 Dec 2026: the UAV case ([08-uav-case.md](08-uav-case.md)) settles C2, C3, C4 and D1 and changes C1. Their rows are marked below.

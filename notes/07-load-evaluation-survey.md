@@ -1,6 +1,8 @@
 # Do the combined indicators follow the operator's real load: survey of evidence, metrics and evaluation designs
 
-Status: survey of 7 Dec 2026. Decisions are pending and are recorded in the last section once taken together with the author.
+Status: survey of 7 Dec 2026; the decisions were taken on 10 Dec 2026 (last section). Checked on 20 Dec 2026.
+
+Read this first (20 Dec 2026). Sections on handling and statistics are proposals of the survey, not what was done. Not done: Page's L test, NAP and sign-flip tests; an analysis plan fixed before recording (the windows were chosen after a scan on the same data, notes 08); the same time of day for sessions; a mental-arithmetic control; dropping the first 60 s; the block design of section 10 with ISA probes and a strain indicator per block. Done instead: the flight protocol (experiment/protocol/README.md), flight errors and ratings as targets, rank correlations with intervals over flights, a logistic regression tested on flights left out. SWELL-KW was looked at (the table of the first look has no script or result file behind it) and its offline test was dropped on 14 Dec; it stays in the review only.
 
 Full material with all tables and numbered sources:
 

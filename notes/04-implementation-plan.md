@@ -1,6 +1,24 @@
 # Step 4. Implementation plan
 
-Status: plan of 6 Dec 2026, build not started. The log of what was built, with deviations from this plan, is kept at the end of this file.
+Status: plan of 6 Dec 2026.
+
+Read this first (added 20 Dec 2026, when the notes were checked before the report). This file is the plan as it stood on 6 Dec 2026 and is kept as the record of how the work began. The design changed on 10 Dec 2026 ([08-uav-case.md](08-uav-case.md)), and the text below was not rewritten. What it says and what was done instead:
+
+- a browser application with a live dashboard and warnings to the operator: replaced by a local Python application (session window in PySide6, pilot window, offline extraction and a report page);
+- no storage of raw video: replaced by a lossless video of every session, kept locally;
+- an own expression network trained on FER+, with half-precision and 8-bit variants and several runtimes: not done; ready-made models are compared and two of them are used (notes 05);
+- merged indicators of strain, fatigue and valence with fixed weights, a state machine and a sensitivity analysis of the weights: dropped; the signals stay separate and are tested against flight errors;
+- valence and arousal computed from the class probabilities: not implemented; valence and arousal are the pilot's own ratings;
+- keyboard and mouse dynamics and an input helper: dropped (14 Dec); in the flights the gamepad and the keys are logged by name;
+- an own multi-task page in the manner of MATB, blocks of 4 to 5 minutes with ISA probes: replaced by simulated flights (PX4 SITL, Gazebo, QGroundControl) with ratings after each flight;
+- a pulse reference (chest strap, oximeter or phone application), UBFC-Phys and SCAMPS: none used; only six subjects of UBFC-rPPG, and the pulse turned out not measurable in the own recordings;
+- eye aspect ratio with a personal threshold, PERCLOS alarm levels and a nod detector: built instead from the eyeBlink blendshape (peaks, closure relative to the person's own range); no nod detector;
+- an SQLite store: the data are files (JSON lines, CSV, Parquet, video), see experiment/protocol/README.md;
+- tests on a phone and on a Windows or Linux computer: not done; everything ran on one MacBook;
+- EmotiEffLib and HSEmotion appear here as candidates and with numbers: they are of Russian origin and were excluded by the author (notes 05, decision A5); neither they nor their numbers go into the report.
+- "Nothing built yet", "participants: the author only", "deadline within a week" and publishing on GitHub Pages at the end of this file were never updated: the system was built (notes 08), a second pilot flew training drills, and the date was declared not binding on 10 Dec.
+
+The plan said that a log of what was built would be kept at the end of this file; that log is notes 08 instead.
 
 Input: [idea](01-research-idea.md), [concept](02-implementation-concept.md), [research](03-deep-research.md).
 

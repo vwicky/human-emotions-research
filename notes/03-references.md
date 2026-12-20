@@ -1,5 +1,7 @@
 # Source pool
 
+Checked on 20 Dec 2026 against the registries (Crossref for the 111 DOIs, the arXiv records, PubMed, the pages behind the URLs): every identifier leads to the work that its entry names, and no entry is invented. Of 199 separate references 186 agree with the registry, 10 exist with a detail that differs (two real errors, corrected below in P14 and F37; the others are shortened titles or a newer version), and 3 cannot be checked in an open registry (the standards in R47 and R58, the report F50). Identifiers found for entries that had none are added in place. This check says that a source exists and is described correctly; it does not say that the source was read, and the marks below still hold: before an entry goes into the reference list of the report, the author opens it. No author with a Russian affiliation was found among the 120 entries for which a registry gives affiliations; eight entries that exist on arXiv only (F9, F11, F14, F23, F36, F47, P14, R43) and F10 carry no affiliation data. Label P41 does not exist; F26 and E3 are the same page; E15 points to an unofficial copy of the EU regulation, the official text is on EUR-Lex.
+
 Collected during step 3. This is the pool for the reference list of the report (at least 20 sources are required). Marks: [O] full text or primary page opened, [A] abstract or publisher metadata opened, [S] search snippet only, [M] from memory. Open [S] and [M] items before citing them.
 
 ## Input dynamics, operator task, validation, fusion, UAV human factors
@@ -8,16 +10,16 @@ Collected during step 3. This is the pool for the reference list of the report (
 - R2. Vizer L. M., Zhou L., Sears A. Automated stress detection using keystroke and linguistic features: an exploratory study. Int. J. Hum.-Comput. Stud. 2009, 67(10), 870-886. doi:10.1016/j.ijhcs.2009.07.005 [A]
 - R3. Kołakowska A. A review of emotion recognition methods based on keystroke dynamics and mouse movements. Proc. HSI 2013, 548-555. doi:10.1109/HSI.2013.6577879 [A]
 - R4. Lee P.-M., Tsui W.-H., Hsiao T.-C. The influence of emotion on keyboard typing: an experimental study using auditory stimuli. PLoS ONE 2015, 10(6), e0129056. doi:10.1371/journal.pone.0129056 [O]
-- R5. Lim Y. M., Ayesh A., Stacey M. Detecting cognitive stress from keyboard and mouse dynamics during mental arithmetic. Science and Information Conference 2014. [S]
+- R5. Lim Y. M., Ayesh A., Stacey M. Detecting cognitive stress from keyboard and mouse dynamics during mental arithmetic. Science and Information Conference 2014, 146-152. doi:10.1109/SAI.2014.6918183 [S; DOI added 20 Dec]
 - R6. Sağbaş E. A., Korukoglu S., Balli S. Stress detection via keyboard typing behaviors by using smartphone sensors and machine learning techniques. J. Med. Syst. 2020, 44(4), 68. doi:10.1007/s10916-020-1530-z [A]
-- R7. Cao B. et al. DeepMood: modeling mobile phone typing dynamics for mood detection. KDD 2017. arXiv:1803.08986 [O]
+- R7. Cao B. et al. DeepMood: modeling mobile phone typing dynamics for mood detection. KDD 2017, 747-755. doi:10.1145/3097983.3098086, arXiv:1803.08986 [O]
 - R8. Pepa L., Sabatelli A., Ciabattoni L., Monteriù A., Lamberti F., Morra L. Stress detection in computer users from keyboard and mouse dynamics. IEEE Trans. Consum. Electron. 2021, 67(1), 12-19. doi:10.1109/TCE.2020.3045228 [A]
 - R9. Naegelin M. et al. An interpretable machine learning approach to multimodal stress detection in a simulated office environment. J. Biomed. Inform. 2023, 139, 104299. doi:10.1016/j.jbi.2023.104299 [A]
 - R10. Yang L., Qin S.-F. A review of emotion recognition methods from keystroke, mouse, and touchscreen dynamics. IEEE Access 2021, 9, 162197-162213. doi:10.1109/ACCESS.2021.3132233 [A]
 - R11. Shadman R. et al. Keystroke dynamics: concepts, techniques, and applications. arXiv:2303.04605v2, 2024. [O]
-- R12. Zulueta J. et al. Predicting mood disturbance severity with mobile phone keystroke metadata: a BiAffect digital phenotyping study. J. Med. Internet Res. 2018, 20(7), e241. [S]
+- R12. Zulueta J. et al. Predicting mood disturbance severity with mobile phone keystroke metadata: a BiAffect digital phenotyping study. J. Med. Internet Res. 2018, 20(7), e241. doi:10.2196/jmir.9775 [S; DOI added 20 Dec]
 - R13. Sun D., Paredes P., Canny J. MouStress: detecting stress from mouse motion. Proc. CHI 2014, 61-70. doi:10.1145/2556288.2557243 [A, described through R14 and R18]
-- R14. Kim L. H., Goel R., Liang J., Pilanci M., Paredes P. E. Linear predictive coding as a valid approximation of a mass spring damper model for acute stress prediction from computer mouse movement. arXiv:2010.13836, 2020. [O]
+- R14. Kim L. H., Goel R., Liang J., Pilanci M., Paredes P. E. Linear predictive coding as a valid approximation of a mass spring damper model for acute stress prediction from computer mouse movement. arXiv:2010.13836, 2020 (title of the first two versions; published as "Linear predictive coding for acute stress prediction from computer mouse movements", IEEE EMBC 2021, 7465-7469, doi:10.1109/EMBC46164.2021.9630217). [O]
 - R15. Hernandez J., Paredes P., Roseway A., Czerwinski M. Under pressure: sensing stress of computer users. Proc. CHI 2014, 51-60. doi:10.1145/2556288.2557165 [A]
 - R16. Freihaut P., Göritz A. S., Rockstroh C., Blum J. Tracking stress via the computer mouse? Promises and challenges of a potential behavioral stress marker. Behav. Res. Methods 2021, 53(6), 2281-2301. doi:10.3758/s13428-021-01568-8 [O]
 - R17. Banholzer N., Feuerriegel S., Fleisch E., Bauer G. F., Kowatsch T. Computer mouse movements as an indicator of work stress: longitudinal observational field study. J. Med. Internet Res. 2021, 23(4), e27121. doi:10.2196/27121 [O]
@@ -78,10 +80,10 @@ All items were opened during the research unless marked otherwise.
 - F4. Barsoum E., Zhang C., Canton Ferrer C., Zhang Z. Training deep networks for facial expression recognition with crowd-sourced label distribution. ACM ICMI 2016, 279-283. doi:10.1145/2993148.2993165
 - F5. Wang K., Peng X., Yang J., Lu S., Qiao Y. Suppressing uncertainties for large-scale facial expression recognition. CVPR 2020, 6896-6905. doi:10.1109/CVPR42600.2020.00693
 - F6. Wang K., Peng X., Yang J., Meng D., Qiao Y. Region attention networks for pose and occlusion robust facial expression recognition. IEEE Trans. Image Process. 2020, 29, 4057-4069. doi:10.1109/TIP.2019.2956143
-- F7. Siqueira H., Magg S., Wermter S. Efficient facial feature learning with wide ensemble-based convolutional neural networks. AAAI 2020. arXiv:2001.06338
+- F7. Siqueira H., Magg S., Wermter S. Efficient facial feature learning with wide ensemble-based convolutional neural networks. AAAI 2020, 34(04), 5800-5809. doi:10.1609/aaai.v34i04.6037, arXiv:2001.06338
 - F8. Georgescu M.-I., Ionescu R. T., Popescu M. Local learning with deep and handcrafted features for facial expression recognition. IEEE Access 2019, 7, 64827-64836. doi:10.1109/ACCESS.2019.2917266
 - F9. Arriaga O., Valdenegro-Toro M., Plöger P. Real-time convolutional neural networks for emotion and gender classification. arXiv:1710.07557, 2017.
-- F10. Alsufyani H. Evaluating the impact of input resolution on the accuracy and computational efficiency of pretrained CNNs for facial expression recognition. IJACSA 2026, 17(11).
+- F10. Alsufyani H. Evaluating the impact of input resolution on the accuracy and computational efficiency of pretrained CNNs for facial expression recognition. IJACSA 2026, 17(11). doi:10.14569/IJACSA.2026.0171187
 - F11. Khaireddin Y., Chen Z. Facial emotion recognition: state of the art performance on FER2013. arXiv:2105.03588, 2021.
 - F12. Li S., Deng W., Du J. Reliable crowdsourcing and deep locality-preserving learning for expression recognition in the wild. CVPR 2017, 2584-2593. doi:10.1109/CVPR.2017.277. Dataset page: http://www.whdeng.cn/RAF/model1.html
 - F13. AffectNet+ database page. https://www.mohammadmahoor.com/pages/databases/affectnetplus/
@@ -108,7 +110,7 @@ All items were opened during the research unless marked otherwise.
 - F34. Bartlett M. S. et al. Recognizing facial expression: machine learning and application to spontaneous behavior. CVPR 2005, vol. 2, 568-573. doi:10.1109/CVPR.2005.297 [A]
 - F35. Ghimire D., Lee J. Geometric feature-based facial expression recognition in image sequences using multi-class AdaBoost and support vector machines. Sensors 2013, 13(6), 7714-7734. doi:10.3390/s130607714
 - F36. Koksal T. E., Gumus A. Deep learning-based real-time sequential facial expression analysis using geometric features. arXiv:2512.05669, 2025.
-- F37. Attrah S. Emotion estimation from video footage with LSTM. Front. Neurorobot. 2025, 19. doi:10.3389/fnbot.2025.1678984
+- F37. Attrah S. Emotion estimation from video footage with LSTM. Front. Neurorobot. 2026, 19, 1678984 (published 6 Feb 2026; corrected 20 Dec from 2025). doi:10.3389/fnbot.2025.1678984
 - F38. Dalal N., Triggs B. Histograms of oriented gradients for human detection. CVPR 2005, vol. 1, 886-893. doi:10.1109/CVPR.2005.177
 - F39. Lucey P. et al. The Extended Cohn-Kanade Dataset (CK+). CVPR Workshops 2010, 94-101. doi:10.1109/CVPRW.2010.5543262
 - F40. Turrisi R. et al. Blendshape features meet action units: a clinical mapping for enhancing facial expression analysis. Comput. Hum. Behav. Rep. 2026, 22, 101125. doi:10.1016/j.chbr.2026.101125 [A]
@@ -138,7 +140,7 @@ All items were opened during the research unless marked otherwise.
 - F64. Bergasa L. M., Nuevo J., Sotelo M. A., Barea R., Lopez M. E. Real-time system for monitoring driver vigilance. IEEE Trans. Intell. Transp. Syst. 2006, 7(1), 63-77. doi:10.1109/TITS.2006.869598 [A]
 - F65. Google. MediaPipe Face Landmarker guide. https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
 - F66. Google. Model card: MediaPipe Blendshape V2. https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Blendshape%20V2.pdf
-- F67. Meng D., Peng X., Wang K., Qiao Y. Frame attention networks for facial expression recognition in videos. IEEE ICIP 2019, 3866-3870. arXiv:1907.00193
+- F67. Meng D., Peng X., Wang K., Qiao Y. Frame attention networks for facial expression recognition in videos. IEEE ICIP 2019, 3866-3870. doi:10.1109/ICIP.2019.8803603, arXiv:1907.00193
 - F68. Casiez G., Roussel N., Vogel D. 1 € filter: a simple speed-based low-pass filter for noisy input in interactive systems. ACM CHI 2012, 2527-2530. doi:10.1145/2207676.2208639
 - F69. Tadesse E., Sheng W., Liu M. Driver drowsiness detection through HMM based dynamic modeling. IEEE ICRA 2014, 4003-4008. doi:10.1109/ICRA.2014.6907440 [A]
 - F70 to F73. Same as R49, R50, R48, R51 (fatigue, mishaps and stress of RPA crews).
@@ -167,10 +169,10 @@ Opened during the research unless marked otherwise.
 - P11. Kwon S., Kim J., Lee D., Park K. ROI analysis for remote photoplethysmography on facial video. IEEE EMBC 2015, 4938-4941. doi:10.1109/EMBC.2015.7319499 [through P10]
 - P12. Bondarenko M., Menon C., Elgendi M. The role of face regions in remote photoplethysmography for contactless heart rate monitoring. npj Digit. Med. 2025. doi:10.1038/s41746-025-01814-9
 - P13. Haugg F., Elgendi M., Menon C. Effectiveness of remote PPG construction methods: a preliminary analysis. Bioengineering 2022, 9(10), 485. doi:10.3390/bioengineering9100485
-- P14. Nagar S., Alam M., Hasegawa-Johnson M., Beiser D. G., Ahuja N. R2I-rPPG: a robust region of interest selection for remote photoplethysmography to extract heart rate. arXiv:2410.15851, 2024.
-- P15. Rohr M., Witulla P., Hoog Antink C. Skin reflection angle useful for region of interest selection in camera-based heart rate estimation? Computing in Cardiology 2024.
+- P14. Nagar S., Hasegawa-Johnson M., Beiser D. G., Ahuja N. R2I-rPPG: a robust region of interest selection method for remote photoplethysmography to extract heart rate. arXiv:2410.15851, 2024. (Corrected 20 Dec: the entry had a fifth author, "Alam M.", who is not an author of this paper.)
+- P15. Rohr M., Witulla P., Hoog Antink C. Skin reflection angle useful for region of interest selection in camera-based heart rate estimation? Computing in Cardiology 2024, 51. doi:10.22489/CinC.2024.459
 - P16. Bobbia S., Macwan R., Benezeth Y., Mansouri A., Dubois J. Unsupervised skin tissue segmentation for remote photoplethysmography. Pattern Recognit. Lett. 2019, 124, 82-90. doi:10.1016/j.patrec.2017.10.017. Dataset: https://sites.google.com/view/ybenezeth/ubfcrppg
-- P17. McDuff D. J., Blackford E. B., Estepp J. R. The impact of video compression on remote cardiac pulse measurement using imaging photoplethysmography. IEEE FG 2017.
+- P17. McDuff D. J., Blackford E. B., Estepp J. R. The impact of video compression on remote cardiac pulse measurement using imaging photoplethysmography. IEEE FG 2017, 63-70. doi:10.1109/FG.2017.17
 - P18. Elgendi M. Optimal signal quality index for photoplethysmogram signals. Bioengineering 2016, 3(4), 21. doi:10.3390/bioengineering3040021
 - P19. Orphanidou C. et al. Signal-quality indices for the electrocardiogram and photoplethysmogram. IEEE J. Biomed. Health Inform. 2015. doi:10.1109/JBHI.2014.2338351
 - P20. sean-reid/pulse (browser rPPG, prior art). https://github.com/sean-reid/pulse

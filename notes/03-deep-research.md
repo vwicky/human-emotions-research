@@ -2,6 +2,26 @@
 
 Status: done on 6 Dec 2026.
 
+Read this first (added 20 Dec 2026, when the notes were checked before the report). This file is the plan as it stood on 6 Dec 2026 and is kept as the record of how the work began. The design changed on 10 Dec 2026 ([08-uav-case.md](08-uav-case.md)), and the text below was not rewritten. What it says and what was done instead:
+
+- a browser application with a live dashboard and warnings to the operator: replaced by a local Python application (session window in PySide6, pilot window, offline extraction and a report page);
+- no storage of raw video: replaced by a lossless video of every session, kept locally;
+- an own expression network trained on FER+, with half-precision and 8-bit variants and several runtimes: not done; ready-made models are compared and two of them are used (notes 05);
+- merged indicators of strain, fatigue and valence with fixed weights, a state machine and a sensitivity analysis of the weights: dropped; the signals stay separate and are tested against flight errors;
+- valence and arousal computed from the class probabilities: not implemented; valence and arousal are the pilot's own ratings;
+- keyboard and mouse dynamics and an input helper: dropped (14 Dec); in the flights the gamepad and the keys are logged by name;
+- an own multi-task page in the manner of MATB, blocks of 4 to 5 minutes with ISA probes: replaced by simulated flights (PX4 SITL, Gazebo, QGroundControl) with ratings after each flight;
+- a pulse reference (chest strap, oximeter or phone application), UBFC-Phys and SCAMPS: none used; only six subjects of UBFC-rPPG, and the pulse turned out not measurable in the own recordings;
+- eye aspect ratio with a personal threshold, PERCLOS alarm levels and a nod detector: built instead from the eyeBlink blendshape (peaks, closure relative to the person's own range); no nod detector;
+- an SQLite store: the data are files (JSON lines, CSV, Parquet, video), see experiment/protocol/README.md;
+- tests on a phone and on a Windows or Linux computer: not done; everything ran on one MacBook;
+- EmotiEffLib and HSEmotion appear here as candidates and with numbers: they are of Russian origin and were excluded by the author (notes 05, decision A5); neither they nor their numbers go into the report.
+- the browser and native latency tables of 6 Dec (section 12) were measured with random-weight models on a route that was dropped; no result file holds them, and they are not results of the work.
+- "three pulse algorithms" and a spectrum of 10 to 12 s: six methods were compared, and a segment's pulse uses 15 s windows (notes 06).
+- the FER+ test set is given here as 3,376 images with a unique plurality label; the own evaluation uses 3,153 (8 classes) and 3,137 (7 classes) after its own label processing.
+
+The literature part (methods, formulas, thresholds, sources) stays valid as a review.
+
 Input: [step 1](01-research-idea.md) and [step 2](02-implementation-concept.md). The source pool with verification marks is in [03-references.md](03-references.md); numbers in square brackets below, such as [R16], point there.
 
 Verification marks used in both files: [O] primary page or full text opened, [A] abstract or publisher metadata opened, [S] search snippet only, [M] from memory. Items marked [S] or [M] must be opened before they are cited in the report.

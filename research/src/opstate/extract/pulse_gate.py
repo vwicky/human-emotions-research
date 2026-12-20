@@ -239,7 +239,8 @@ def report(own: list[Path]) -> None:
     result["own"] = {}
     for path in own:
         p = pd.read_parquet(path)
-        result["own"][str(path)] = {
+        # the last parts of the path name the recording; the full path of this machine stays out of the result
+        result["own"]["/".join(Path(path).parts[-5:])] = {
             "windows": len(p), "median_snr": float(p.pos_snr.median()),
             "median_region_disagreement": float(p.region_disagreement.median()),
             "median_method_disagreement": float(p.pos_chrom_disagreement.median()),

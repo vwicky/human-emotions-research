@@ -38,9 +38,8 @@ recordings/
 *.sqlite
 *.sqlite-*
 
-# report build by-products
-report/**/*.aux
-report/**/*.log
+# the written report (text, figures with the author's face, forms) stays local until it is submitted
+/report/
 ~$*
 
 # training runs and exported models of the research toolkit

@@ -8,6 +8,7 @@ numbered captions under them.
 
 from __future__ import annotations
 
+import re
 import textwrap
 from math import ceil, floor
 from pathlib import Path
@@ -21,6 +22,7 @@ import pandas as pd  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
+from matplotlib.text import Text  # noqa: E402
 from matplotlib.ticker import MultipleLocator, NullLocator  # noqa: E402
 from matplotlib.transforms import Bbox  # noqa: E402
 from scipy.stats import spearmanr  # noqa: E402
@@ -210,6 +212,28 @@ def signed(value: float, digits: int = 2) -> str:
     return f"{value:+.{digits}f}".replace("-", "−")
 
 
+_DECIMAL = re.compile(r"(?<=\d)\.(?=\d)")
+
+
+def decimal_comma(fig) -> None:
+    """Ukrainian figures: a decimal comma in every tick label and text.
+    The figure is drawn first, so that its ticks exist."""
+    fig.canvas.draw()
+    for ax in fig.axes:
+        limits = ax.get_xlim(), ax.get_ylim()
+        for axis in (ax.xaxis, ax.yaxis):
+            labels = [t.get_text() for t in axis.get_majorticklabels()]
+            if any(_DECIMAL.search(text) for text in labels):
+                axis.set_ticks(axis.get_majorticklocs())
+                axis.set_ticklabels([_DECIMAL.sub(",", text) for text in labels])
+        ax.set_xlim(limits[0])
+        ax.set_ylim(limits[1])
+    for item in fig.findobj(Text):
+        text = item.get_text()
+        if _DECIMAL.search(text):
+            item.set_text(_DECIMAL.sub(",", text))
+
+
 class Figures:
     def __init__(self, seconds: pd.DataFrame, ratings: pd.DataFrame | None, out: Path, lang: str = "en",
                  bootstraps: int = stats.BOOTSTRAPS, shared: dict | None = None):
@@ -228,6 +252,8 @@ class Figures:
 
     def save(self, fig, name: str) -> Path:
         path = self.out / f"{name}.png"
+        if self.lang == "uk":
+            decimal_comma(fig)
         fig.savefig(path)
         plt.close(fig)
         return path

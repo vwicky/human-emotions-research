@@ -71,7 +71,7 @@ Analysis on eight sessions: 51 attempts and 164.8 min read; 6,382 clean moments 
 | drone, 4 | 0.65 (0.60 to 0.70) |
 | all, 31 | 0.70 (0.66 to 0.74) |
 
-All signals by number of sessions, one to eight: 0.73, 0.73, 0.74, 0.74, 0.72, 0.71, 0.70, 0.70. By time from the last signal to the hit (0 to 2 s up to 6 to 8 s): 0.72, 0.67, 0.64, 0.61, 0.60, 0.59, 0.56; F1 0.13 at best. By seconds of signal used (2, 3, 5, 8, 12): 0.76, 0.75, 0.72, 0.68, 0.66. Strongest single signals: stick deflection 0.40, stick speed 0.35, wobble 0.32, gaze spread -0.25. Errors per minute against the stress rating: rho 0.54 (0.25 to 0.76) on 40 flights. Pulse from the face: not measurable in any segment of any session.
+All signals by number of sessions, one to eight: 0.73, 0.73, 0.74, 0.74, 0.72, 0.71, 0.70, 0.70. By time from the last signal to the hit (0 to 2 s up to 6 to 8 s): 0.72, 0.67, 0.64, 0.61, 0.60, 0.59, 0.56; F1 at best 0.15 (3 s of signal; 0.14 with the default 5 s), against 0.06 for a warning given all the time (corrected 20 Dec from 0.13, read again from lead_models.csv and back_models.csv). By seconds of signal used (2, 3, 5, 8, 12): 0.76, 0.75, 0.72, 0.68, 0.66. Strongest single signals: stick deflection 0.40, stick speed 0.35, wobble 0.32, gaze spread -0.25. Errors per minute against the stress rating: rho 0.54 (0.25 to 0.76) on 40 flights. Pulse from the face: not measurable in any segment of any session.
 
 ## 4. What stays out of the report
 
